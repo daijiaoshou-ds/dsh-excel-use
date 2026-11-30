@@ -57,7 +57,7 @@ Microsoft Excel 或 WPS 都行）；其余九个不碰 COM。
 一次给多个目标，返回按序编号，某项失败不影响其余。
 
 想了解每个工具**为什么长成这样、哪些事刻意不做**，看
-[`docs/设计说明.md`](docs/设计说明.md)。
+[`docs/设计说明.md`](https://github.com/daijiaoshou-ds/dsh-excel-use/blob/main/docs/设计说明.md)。
 
 ---
 
@@ -79,7 +79,7 @@ Microsoft Excel 或 WPS 都行）；其余九个不碰 COM。
 答案：TB 的调整含一笔「境内对越南子公司往来重分类」，底稿没含。
 这就是工具该做的事——**不解释业务，但让"在/不在"变成一个能查的事实**。
 
-完整记录（含 A/B 对比：同一任务，有工具 vs 没工具）见 [`examples/`](examples/)。
+完整记录（含 A/B 对比：同一任务，有工具 vs 没工具）见 [`examples/`](https://github.com/daijiaoshou-ds/dsh-excel-use/blob/main/examples/)。
 
 ---
 
@@ -87,7 +87,7 @@ Microsoft Excel 或 WPS 都行）；其余九个不碰 COM。
 
 两次真实任务，同样的题，一组有工具一组没有，量到"交付"那一刻：
 
-![A/B 成本对比](docs/assets/ab-cost.svg)
+![A/B 成本对比](https://raw.githubusercontent.com/daijiaoshou-ds/dsh-excel-use/main/docs/assets/ab-cost.svg)
 
 | 任务 | 模型请求 | 工具调用 | 总 token | 倍数 |
 |---|---:|---:|---:|---:|
@@ -102,7 +102,7 @@ Microsoft Excel 或 WPS 都行）；其余九个不碰 COM。
 "这张表在讲什么"，但在"看清、改对、证明改对了"这三件事上，它比人快一个量级。
 
 详细的成本账（含缓存命中 98.9%、规格本身的 token 成本）见
-[`docs/设计说明.md`](docs/设计说明.md) 第 6 节。
+[`docs/设计说明.md`](https://github.com/daijiaoshou-ds/dsh-excel-use/blob/main/docs/设计说明.md) 第 6 节。
 
 ---
 
