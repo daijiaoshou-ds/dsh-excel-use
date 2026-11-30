@@ -1,0 +1,47 @@
+{
+  "name": "dsh-excel-use",
+  "version": "0.6.1",
+  "description": "Excel Use：把 xlsx 接成 DSH 的原生工具。工具点给你看（带标尺的图 + 坐标对照），结构由模型判断；看表自绘不开 Excel，重算走常驻的 Excel。",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "py/exceluse/*.py",
+    "!py/exceluse/mcp.py",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "excel",
+    "xlsx",
+    "spreadsheet"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-rc.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "MIT",
+  "author": "daijiaoshou-ds",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daijiaoshou-ds/dsh-excel-use.git"
+  },
+  "homepage": "https://github.com/daijiaoshou-ds/dsh-excel-use#readme",
+  "bugs": {
+    "url": "https://github.com/daijiaoshou-ds/dsh-excel-use/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,23 @@
+# Excel Use —— bundle patch
+#
+# 一行 Host 插件：向 tools 服务注册 xl_* 工具，并往系统提示挂一段工具说明。
+#
+# 安装：plugin_manager 的 install_bundle，target 指到本目录的绝对路径
+#       （或 npm 上的 dsh-excel-use）。
+#
+# 两个可选项，需要时才写进 config：
+#   python    指定解释器。不填就按 DSH_EXCELUSE_PYTHON / DSH_PYTHON /
+#             DSH 自带运行时 / PATH 的顺序找——所以换个目录、换台机器
+#             都不会因为这个配置起不来。
+#   fileRoot  相对路径的解析根，会翻成 EXCELUSE_ROOT；默认进程 cwd。
+#
+# 例：
+#   - insert:
+#       - id: dsh-excel-use
+#         name: dsh-excel-use
+#         config:
+#           python: 'C:\path\to\python.exe'
+#           fileRoot: 'C:\path\to\workdir'
+- insert:
+    - id: dsh-excel-use
+      name: dsh-excel-use
