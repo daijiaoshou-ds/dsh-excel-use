@@ -2,9 +2,10 @@
 """验证 xl_write 的 values_file：CSV / TSV / JSON / GBK / 相对路径 / 错误路径 / 载荷体积。
 
 跑法（项目根目录）：
-    .venv/Scripts/python.exe tests/verify_values_file.py
+    python tests/verify_values_file.py
 
-只造合成数据，不碰 test/ 里的真实底稿。
+用当前解释器起子进程；本机有 .venv 就用它（能跑就是装的依赖齐）。
+只造合成数据，不碰真实底稿。
 """
 from __future__ import annotations
 
@@ -17,7 +18,8 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BENCH = ROOT / "tests"
-PY = ROOT / ".venv" / "Scripts" / "python.exe"
+_venv = ROOT / ".venv" / "Scripts" / "python.exe"
+PY = _venv if _venv.exists() else pathlib.Path(sys.executable)
 ENV = dict(os.environ,
            PYTHONPATH=str(ROOT / "py"),
            PYTHONIOENCODING="utf-8")
