@@ -108,27 +108,29 @@ Microsoft Excel 或 WPS 都行）；其余九个不碰 COM。
 
 ## 仓库结构
 
+**仓库根就是 npm 包根**——装插件、发 npm、从 GitHub 直装，指的都是这一层：
+
 ```
-dsh-excel-use/        DSH 插件（npm 包根）：index.js + py/exceluse/
-  py/exceluse/
-    toolset.py        单一真相：工具规格、文案、排版、错误话术都在这里
-    kit.py            读写与留痕；插删行、合并、数组公式护栏
-    viewport.py       自绘视窗（不开 Excel）
-    sheetfast.py      自己的 OOXML 读取器（坏 autoFilter 也能读）
-    render.py         带标尺的图
-    exceld.py         常驻 Excel 后端（重算/转换）
-    find.py           xl_find
+index.js              插件入口：注册工具、把图变成图片块
+cordis.patch.yml      一行 patch，装的时候读它
+package.json          npm 包描述（files 白名单决定发出去什么）
+py/exceluse/
+  toolset.py          单一真相：工具规格、文案、排版、错误话术都在这里
+  kit.py              读写与留痕；插删行、合并、数组公式护栏
+  viewport.py         自绘视窗（不开 Excel）
+  sheetfast.py        自己的 OOXML 读取器（坏 autoFilter 也能读）
+  render.py           带标尺的图
+  exceld.py           常驻 Excel 后端（重算/转换）
+  find.py             xl_find
 docs/
-  设计说明.md         每个决策的来由，以及刻意不做的事
-  开发日志.md         从 v0.1 到现在的过程记录（含踩过的坑）
-tests/               13 套回归 + 基准 + 夹具生成器；python tests/run_all.py 一把跑完
-examples/            两次真实任务的完整记录（有工具 vs 没工具）
-build_dist.py        把插件摊成可分发目录，附带十一条构建期断言
+  设计说明.md          每个决策的来由，以及刻意不做的事
+tests/                13 套回归 + 基准 + 夹具生成器；python tests/run_all.py 一把跑完
+examples/             两次真实任务的完整记录（有工具 vs 没工具）
 ```
 
-仓库里**没有客户数据，也没有一个现成的 xlsx**。`examples/` 里是脱敏后的执行记录
-（主体名换成甲公司/乙公司，金额保留——没有真数字，"差 0"就是空话）；
-回归用的工作簿由 `tests/make_fixtures.py` 现造。
+仓库里**没有客户数据**。`examples/` 是脱敏后的执行记录（主体名换成甲公司/乙公司，
+金额保留——没有真数字，"差 0"就是空话）；回归用的工作簿由 `tests/make_fixtures.py`
+现造，库里只有两本搬运夹具（它们身兼"输入样例"）。
 
 ---
 
