@@ -11,6 +11,7 @@
     "index.js",
     "cordis.patch.yml",
     "py/exceluse/*.py",
+    "!py/exceluse/mcp.py",
     "README.md",
     "LICENSE"
   ],
