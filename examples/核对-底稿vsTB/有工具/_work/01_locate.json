@@ -1,0 +1,871 @@
+{
+ "num": [
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001封面",
+   "state": "visible",
+   "cell": "G46",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001封面",
+   "state": "visible",
+   "cell": "I46",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-0调整分录",
+   "state": "visible",
+   "cell": "C24",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-0调整分录",
+   "state": "visible",
+   "cell": "G24",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-0调整分录",
+   "state": "visible",
+   "cell": "M24",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-1明细表",
+   "state": "visible",
+   "cell": "D7",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-1明细表",
+   "state": "visible",
+   "cell": "H7",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-1明细表",
+   "state": "visible",
+   "cell": "M7",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-1明细表",
+   "state": "visible",
+   "cell": "H15",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-1明细表",
+   "state": "visible",
+   "cell": "M15",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-4贷款证核对",
+   "state": "visible",
+   "cell": "H25",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-4贷款证核对",
+   "state": "visible",
+   "cell": "I25",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-10凭证测试",
+   "state": "visible",
+   "cell": "D12",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-40函证汇总表",
+   "state": "visible",
+   "cell": "H17",
+   "value": 15011000.0,
+   "target": "短期借款"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC封面",
+   "state": "visible",
+   "cell": "G46",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC封面",
+   "state": "visible",
+   "cell": "I46",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-0调整分录",
+   "state": "visible",
+   "cell": "C24",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-0调整分录",
+   "state": "visible",
+   "cell": "G24",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-1分类汇总",
+   "state": "visible",
+   "cell": "F7",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-1分类汇总",
+   "state": "visible",
+   "cell": "H7",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-1分类汇总",
+   "state": "visible",
+   "cell": "F8",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-1分类汇总",
+   "state": "visible",
+   "cell": "H8",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-1分类汇总",
+   "state": "visible",
+   "cell": "F9",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-1分类汇总",
+   "state": "visible",
+   "cell": "H9",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-1分类汇总",
+   "state": "visible",
+   "cell": "F13",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-1分类汇总",
+   "state": "visible",
+   "cell": "H13",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-2票据备查簿核对",
+   "state": "visible",
+   "cell": "O1022",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-30-1凭证测试",
+   "state": "visible",
+   "cell": "D11",
+   "value": 36371905.8,
+   "target": "应付票据"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "25年审定数",
+   "state": "visible",
+   "cell": "AS945",
+   "value": 91712408.15,
+   "target": "应付账款"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ封面",
+   "state": "visible",
+   "cell": "I46",
+   "value": 1775554.46,
+   "target": "其他应付款"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ-0调整分录",
+   "state": "visible",
+   "cell": "G22",
+   "value": 1775554.46,
+   "target": "其他应付款"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ-0调整分录",
+   "state": "visible",
+   "cell": "M22",
+   "value": 1775554.46,
+   "target": "其他应付款"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ-1明细表",
+   "state": "visible",
+   "cell": "AH217",
+   "value": 1775554.46,
+   "target": "其他应付款"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ-1明细表",
+   "state": "visible",
+   "cell": "AH227",
+   "value": 1775554.46,
+   "target": "其他应付款"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ-2账龄结构查验",
+   "state": "visible",
+   "cell": "G16",
+   "value": 1775554.46,
+   "target": "其他应付款"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-封面",
+   "state": "visible",
+   "cell": "I70",
+   "value": 42369902.36,
+   "target": "管理费用"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-0调整分录",
+   "state": "visible",
+   "cell": "G22",
+   "value": 42369902.36,
+   "target": "管理费用"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-0调整分录",
+   "state": "visible",
+   "cell": "M22",
+   "value": 42369902.36,
+   "target": "管理费用"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-1审定表",
+   "state": "visible",
+   "cell": "H49",
+   "value": 42369902.36,
+   "target": "管理费用"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-3管理费用同期比较",
+   "state": "visible",
+   "cell": "C49",
+   "value": 42369902.36,
+   "target": "管理费用"
+  }
+ ],
+ "lbl": [
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001封面",
+   "state": "visible",
+   "cell": "C45",
+   "text": "上年审定数（或未审数）"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001封面",
+   "state": "visible",
+   "cell": "E45",
+   "text": "本期审定数"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001封面",
+   "state": "visible",
+   "cell": "I45",
+   "text": "本期审定数"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001封面",
+   "state": "visible",
+   "cell": "A51",
+   "text": "2、  本科目经审计调整后，审定数可以确认："
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-0调整分录",
+   "state": "visible",
+   "cell": "C8",
+   "text": "上年审定数（未审数）"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-0调整分录",
+   "state": "visible",
+   "cell": "G8",
+   "text": "本期审定数"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-0调整分录",
+   "state": "visible",
+   "cell": "G23",
+   "text": "本期审定数"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-1明细表",
+   "state": "visible",
+   "cell": "L5",
+   "text": "审定数"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-1明细表",
+   "state": "visible",
+   "cell": "M5",
+   "text": "审定金额"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-40函证汇总表",
+   "state": "visible",
+   "cell": "F8",
+   "text": "审定金额（本位币）"
+  },
+  {
+   "file": "短期借款.xlsx",
+   "sheet": "F2001-40函证汇总表",
+   "state": "visible",
+   "cell": "F17",
+   "text": "短期借款审定金额："
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC封面",
+   "state": "visible",
+   "cell": "C45",
+   "text": "上年审定数（或未审数）"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC封面",
+   "state": "visible",
+   "cell": "E45",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC封面",
+   "state": "visible",
+   "cell": "I45",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC封面",
+   "state": "visible",
+   "cell": "A51",
+   "text": "2、  本科目经审计调整后，审定数可以确认："
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-0调整分录",
+   "state": "visible",
+   "cell": "C8",
+   "text": "上年审定数（未审数）"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-0调整分录",
+   "state": "visible",
+   "cell": "G8",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-0调整分录",
+   "state": "visible",
+   "cell": "G23",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-1分类汇总",
+   "state": "visible",
+   "cell": "H6",
+   "text": "审定金额"
+  },
+  {
+   "file": "应付票据.xlsx",
+   "sheet": "FC-1-10明细表",
+   "state": "visible",
+   "cell": "R5",
+   "text": "审定金额"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "FD封面",
+   "state": "visible",
+   "cell": "C51",
+   "text": "上年审定数（或未审数）"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "FD封面",
+   "state": "visible",
+   "cell": "E51",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "FD封面",
+   "state": "visible",
+   "cell": "I51",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "FD封面",
+   "state": "visible",
+   "cell": "A57",
+   "text": "2、  本科目经审计调整后，审定数可以确认："
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "FD-0调整分录",
+   "state": "visible",
+   "cell": "C8",
+   "text": "上年审定数（未审数）"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "FD-0调整分录",
+   "state": "visible",
+   "cell": "G8",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "FD-0调整分录",
+   "state": "visible",
+   "cell": "G22",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "25年审定数",
+   "state": "visible",
+   "cell": "R4",
+   "text": "期初审定金额账龄"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "25年审定数",
+   "state": "visible",
+   "cell": "AN4",
+   "text": "期末审定数"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "25年审定数",
+   "state": "visible",
+   "cell": "AT4",
+   "text": "期末审定金额账龄"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "25年审定数",
+   "state": "visible",
+   "cell": "P5",
+   "text": "审定数-外币"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "25年审定数",
+   "state": "visible",
+   "cell": "Q5",
+   "text": "审定数-本币"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "25年审定数",
+   "state": "visible",
+   "cell": "AR5",
+   "text": "审定数（外币）"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "25年审定数",
+   "state": "visible",
+   "cell": "AS5",
+   "text": "审定数（本币）"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "24审定数",
+   "state": "visible",
+   "cell": "AL5",
+   "text": "审定金额"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "24审定数",
+   "state": "visible",
+   "cell": "AO5",
+   "text": "审定金额账龄"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "24审定数",
+   "state": "visible",
+   "cell": "AL6",
+   "text": "审定币种"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "24审定数",
+   "state": "visible",
+   "cell": "AM6",
+   "text": "审定原币金额"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "24审定数",
+   "state": "visible",
+   "cell": "AN6",
+   "text": "审定期末本位币"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "23审定数",
+   "state": "hidden",
+   "cell": "P3",
+   "text": "审定金额"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "23审定数",
+   "state": "hidden",
+   "cell": "Q3",
+   "text": "审定金额账龄"
+  },
+  {
+   "file": "应付账款.xlsx",
+   "sheet": "23审定数",
+   "state": "hidden",
+   "cell": "P4",
+   "text": "审定期末本位币"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG封面",
+   "state": "visible",
+   "cell": "C55",
+   "text": "上年审定数（或未审数）"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG封面",
+   "state": "visible",
+   "cell": "E55",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG封面",
+   "state": "visible",
+   "cell": "I55",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG封面",
+   "state": "visible",
+   "cell": "A61",
+   "text": "2、  本科目经审计调整后，审定数可以确认："
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG-0调整分录",
+   "state": "visible",
+   "cell": "C8",
+   "text": "上年审定数（未审数）"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG-0调整分录",
+   "state": "visible",
+   "cell": "G8",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG-0调整分录",
+   "state": "visible",
+   "cell": "G23",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG-0调整分录 (2)",
+   "state": "hidden",
+   "cell": "C8",
+   "text": "上年审定数（未审数）"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG-0调整分录 (2)",
+   "state": "hidden",
+   "cell": "G8",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG-0调整分录 (2)",
+   "state": "hidden",
+   "cell": "G23",
+   "text": "本期审定数"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG-1明细表",
+   "state": "visible",
+   "cell": "L6",
+   "text": "期末\n审定金额"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG-10期初数认定",
+   "state": "visible",
+   "cell": "D6",
+   "text": "期初审定（TB）"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "期初审计调整",
+   "state": "hidden",
+   "cell": "C2",
+   "text": "审定金额"
+  },
+  {
+   "file": "应交税费.xlsx",
+   "sheet": "FG-20增值税明细表",
+   "state": "visible",
+   "cell": "M6",
+   "text": "审定金额"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ封面",
+   "state": "visible",
+   "cell": "C45",
+   "text": "上年审定数（或未审数）"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ封面",
+   "state": "visible",
+   "cell": "E45",
+   "text": "本期审定数"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ封面",
+   "state": "visible",
+   "cell": "I45",
+   "text": "本期审定数"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ封面",
+   "state": "visible",
+   "cell": "A51",
+   "text": "2、  本科目经审计调整后，审定数可以确认："
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ-0调整分录",
+   "state": "visible",
+   "cell": "C8",
+   "text": "上年审定数（未审数）"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ-0调整分录",
+   "state": "visible",
+   "cell": "G8",
+   "text": "本期审定数"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ-0调整分录",
+   "state": "visible",
+   "cell": "G21",
+   "text": "本期审定数"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ-1明细表",
+   "state": "visible",
+   "cell": "AF5",
+   "text": "审定金额"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ-1明细表",
+   "state": "visible",
+   "cell": "AI5",
+   "text": "期末审定金额账龄"
+  },
+  {
+   "file": "其他应付款.xlsx",
+   "sheet": "FJ-1明细表",
+   "state": "visible",
+   "cell": "G7",
+   "text": "期初审定"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-封面",
+   "state": "visible",
+   "cell": "C69",
+   "text": "上年审定数（或未审数）"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-封面",
+   "state": "visible",
+   "cell": "E69",
+   "text": "本期审定数"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-封面",
+   "state": "visible",
+   "cell": "I69",
+   "text": "本期审定数"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-封面",
+   "state": "visible",
+   "cell": "A75",
+   "text": "2、  本科目经审计调整后，审定数可以确认："
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-0调整分录",
+   "state": "visible",
+   "cell": "C8",
+   "text": "上年审定数（未审数）"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-0调整分录",
+   "state": "visible",
+   "cell": "G8",
+   "text": "本期审定数"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-0调整分录",
+   "state": "visible",
+   "cell": "G21",
+   "text": "本期审定数"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-1审定表",
+   "state": "visible",
+   "cell": "A1",
+   "text": "管理费用审定表"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-1审定表",
+   "state": "visible",
+   "cell": "H7",
+   "text": "审定数"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-3管理费用同期比较",
+   "state": "visible",
+   "cell": "C7",
+   "text": "本期审定发生额"
+  },
+  {
+   "file": "管理费用.xlsx",
+   "sheet": "SE-3管理费用同期比较",
+   "state": "visible",
+   "cell": "E7",
+   "text": "上年同期审定额(费用分类口径一致）"
+  }
+ ],
+ "err": [
+  {
+   "file": "预收账款.xlsx",
+   "error": "OWL_LOAD_FAIL: ValueError('Unable to read workbook: could not read worksheets from 预收账款.xlsx.\\nThis is most probably because the workbook source files contain"
+  }
+ ]
+}

@@ -1,0 +1,77 @@
+{
+ "source": "D:\\桌面\\公众号\\Excel Use\\tests\\_tmp_ops\\d.xlsx",
+ "output": "D:\\桌面\\公众号\\Excel Use\\tests\\_tmp_ops\\d_out.xlsx",
+ "written_at": "2026-11-30T16:39:43",
+ "changes": [
+  {
+   "sheet": "明细",
+   "cell": "4:删除2行",
+   "before": null,
+   "after": "删除第 4~5 行；公式引用收回 2 处；1 处引用整个落在被删行里，未改；1 处跨表引用未调整",
+   "kind": "delete_rows",
+   "moved": [
+    {
+     "cell": "B1",
+     "before": "=SUM(B4:B9)",
+     "after": "=SUM(B4:B7)"
+    },
+    {
+     "cell": "C8",
+     "before": "=B9*2",
+     "after": "=B7*2"
+    }
+   ],
+   "totals": [
+    {
+     "cell": "B1",
+     "before": "=SUM(B4:B9)",
+     "after": "=SUM(B4:B7)"
+    }
+   ],
+   "unresolvable": [
+    {
+     "cell": "C2",
+     "refs": [
+      "B5"
+     ]
+    }
+   ],
+   "cross_sheet_stale": [
+    {
+     "sheet": "汇总",
+     "cell": "A1",
+     "ref": "明细!B9",
+     "formula": "=明细!B9",
+     "safe": false
+    }
+   ]
+  },
+  {
+   "sheet": "搬运说明",
+   "cell": "整表",
+   "before": null,
+   "after": "新增工作表，追加在最后（现共 3 张）",
+   "kind": "add_sheet"
+  },
+  {
+   "sheet": "搬运说明",
+   "cell": "A1:B2",
+   "before": null,
+   "after": "4 个值（首格 行数）",
+   "kind": "range_values",
+   "cells": 4,
+   "rows_written": 2,
+   "source": null
+  },
+  {
+   "sheet": "明细",
+   "cell": "A4",
+   "before": "客户3",
+   "after": "1 个值（首格 改过的名）",
+   "kind": "range_values",
+   "cells": 1,
+   "rows_written": 1,
+   "source": null
+  }
+ ]
+}
