@@ -1,27 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="340" viewBox="0 0 900 340" role="img" aria-label="两个任务的交付 token 对比：有工具 vs 无工具">
-<rect width="900" height="340" fill="#ffffff"/>
-<text x="22" y="36" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="17" font-weight="600" fill="#1f2328">同样一道题，有工具 vs 没工具</text>
-<text x="22" y="59" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12.5" fill="#57606a">量到「交付」那一刻为止的总 token。两组任务说明逐字一致，只有能不能调工具这一件事不同。</text>
-<rect x="218" y="70" width="12" height="12" rx="2" fill="#2f6feb"/>
-<text x="236" y="80" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" fill="#1f2328">有工具</text>
-<rect x="304" y="70" width="12" height="12" rx="2" fill="#b8c2cc"/>
-<text x="322" y="80" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" fill="#1f2328">无工具</text>
-<text x="22" y="118" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13.5" font-weight="600" fill="#1f2328">搬运 1049 条往来（18 列）</text>
-<text x="22" y="136" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11.5" fill="#57606a">请求数 48 → 136</text>
-<rect x="218" y="146" width="105.8" height="24" rx="3" fill="#2f6feb"/>
-<text x="314.8" y="163" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">5.87M</text>
-<rect x="218" y="180" width="400.0" height="24" rx="3" fill="#b8c2cc"/>
-<text x="609.0" y="197" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="600" fill="#1f2328">22.19M</text>
-<text x="658" y="158" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="22" font-weight="600" fill="#1f2328">3.78×</text>
-<text x="658" y="176" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#57606a">无工具 / 有工具</text>
-<line x1="22" y1="186" x2="878" y2="186" stroke="#d8dee4" stroke-width="1"/>
-<text x="22" y="222" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13.5" font-weight="600" fill="#1f2328">核对 7 个科目对到分</text>
-<text x="22" y="240" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11.5" fill="#57606a">请求数 74 → 104</text>
-<rect x="218" y="250" width="153.9" height="24" rx="3" fill="#2f6feb"/>
-<text x="362.9" y="267" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="600" fill="#ffffff">8.54M</text>
-<rect x="218" y="284" width="235.6" height="24" rx="3" fill="#b8c2cc"/>
-<text x="444.6" y="301" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="600" fill="#1f2328">13.07M</text>
-<text x="658" y="262" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="22" font-weight="600" fill="#1f2328">1.53×</text>
-<text x="658" y="280" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11" fill="#57606a">无工具 / 有工具</text>
-<text x="22" y="326" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11.5" fill="#57606a">搬运是 1049 行 × 18 列，一次写入吃掉一批，省下的是几十次读改写；核对只有七个点，工具几乎不省动作，只把「看结构」从盲试变成看图。</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="552" viewBox="0 0 980 552" role="img" aria-labelledby="abTitle abDesc">
+<title id="abTitle">同样一道题：有工具 vs 没工具，交付时刻的累计 token</title>
+<desc id="abDesc">搬运 1049 条往来（18 列）：有工具 5.87M，无工具 22.19M，3.78 倍；核对 7 个科目对到分：有工具 8.54M，无工具 13.07M，1.53 倍。</desc>
+<defs>
+<linearGradient id="gAccent" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6f9cfb"/><stop offset="0.55" stop-color="#3f79f0"/><stop offset="1" stop-color="#2c66dd"/></linearGradient>
+<linearGradient id="gMuted" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e2e8f1"/><stop offset="1" stop-color="#c1ccda"/></linearGradient>
+<filter id="barShadow" x="-4%" y="-40%" width="108%" height="220%"><feDropShadow dx="0" dy="2" stdDeviation="5" flood-color="#2c66dd" flood-opacity="0.20"/></filter>
+</defs>
+<rect width="980" height="552" fill="#ffffff"/>
+<rect x="30" y="30" width="30" height="3" rx="1.5" fill="#2c66dd"/>
+<text x="30" y="62" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="21" font-weight="600" letter-spacing="-0.3" fill="#15181d">同样一道题，有工具 vs 没工具</text>
+<text x="30" y="88" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12.5" fill="#5b6572">量到「交付」那一刻为止的总 token。两组任务说明逐字一致，只有能不能调工具这一件事不同。</text>
+<rect x="30" y="104" width="920" height="168" rx="14" fill="#f8fafc" stroke="#edf0f5"/>
+<text x="52" y="134" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="15" font-weight="600" fill="#15181d">搬运 1049 条往来（18 列）</text>
+<text x="52" y="154" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11.5" fill="#8b95a3">请求数 <tspan fill="#46525f" font-weight="500">48</tspan> → <tspan fill="#46525f" font-weight="500">136</tspan></text>
+<text x="144" y="189" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="500" fill="#2c66dd">有工具</text>
+<rect x="160" y="170" width="121.7" height="28" rx="4" fill="url(#gAccent)" filter="url(#barShadow)"/>
+<text x="294" y="189" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" font-weight="600" fill="#2c66dd">5.87<tspan font-size="10" font-weight="500" opacity="0.72">M</tspan></text>
+<text x="144" y="229" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="500" fill="#93a0af">无工具</text>
+<rect x="160" y="210" width="460.0" height="28" rx="4" fill="url(#gMuted)"/>
+<text x="632" y="229" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" font-weight="600" fill="#3f4a57">22.19<tspan font-size="10" font-weight="500" opacity="0.72">M</tspan></text>
+<line x1="706" y1="124" x2="706" y2="252" stroke="#e4e9f0"/>
+<text x="930" y="190" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="26" font-weight="600" letter-spacing="-0.5" fill="#15181d">3.78<tspan font-size="17" font-weight="500" fill="#2c66dd" dy="-2">×</tspan></text>
+<text x="930" y="210" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="10.5" fill="#8b95a3">无工具 / 有工具</text>
+<rect x="30" y="286" width="920" height="168" rx="14" fill="#f8fafc" stroke="#edf0f5"/>
+<text x="52" y="316" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="15" font-weight="600" fill="#15181d">核对 7 个科目对到分</text>
+<text x="52" y="336" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11.5" fill="#8b95a3">请求数 <tspan fill="#46525f" font-weight="500">74</tspan> → <tspan fill="#46525f" font-weight="500">104</tspan></text>
+<text x="144" y="371" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="500" fill="#2c66dd">有工具</text>
+<rect x="160" y="352" width="177.0" height="28" rx="4" fill="url(#gAccent)" filter="url(#barShadow)"/>
+<text x="349" y="371" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" font-weight="600" fill="#2c66dd">8.54<tspan font-size="10" font-weight="500" opacity="0.72">M</tspan></text>
+<text x="144" y="411" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12.5" font-weight="500" fill="#93a0af">无工具</text>
+<rect x="160" y="392" width="270.9" height="28" rx="4" fill="url(#gMuted)"/>
+<text x="443" y="411" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="13" font-weight="600" fill="#3f4a57">13.07<tspan font-size="10" font-weight="500" opacity="0.72">M</tspan></text>
+<line x1="706" y1="306" x2="706" y2="434" stroke="#e4e9f0"/>
+<text x="930" y="372" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="26" font-weight="600" letter-spacing="-0.5" fill="#15181d">1.53<tspan font-size="17" font-weight="500" fill="#2c66dd" dy="-2">×</tspan></text>
+<text x="930" y="392" text-anchor="end" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="10.5" fill="#8b95a3">无工具 / 有工具</text>
+<line x1="30" y1="482" x2="950" y2="482" stroke="#edf0f5"/>
+<text x="30" y="508" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11.5" fill="#8794a3">搬运是 1049 行 × 18 列，一次写入吃掉一批，省下的是几十次读改写；</text>
+<text x="30" y="528" font-family="system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="11.5" fill="#8794a3">核对只有七个点，工具几乎不省动作，只把「看结构」从盲试变成看图。</text>
 </svg>
