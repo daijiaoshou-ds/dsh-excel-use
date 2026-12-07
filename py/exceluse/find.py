@@ -105,6 +105,7 @@ def find(files, value, sheet: str | None = None,
     hits: list[list[dict]] = [[] for _ in queries]
     overflow = [False] * len(queries)
     skipped: list[dict] = []
+    partial: list[dict] = []
     scanned = {"files": 0, "sheets": 0, "cells": 0}
     stopped = False
 
@@ -119,23 +120,22 @@ def find(files, value, sheet: str | None = None,
         scanned["files"] += 1
         try:
             for meta in book.sheets_meta():
+                if stopped:
+                    break
                 name = meta["name"]
                 if sheet and name != sheet:
                     continue
                 try:
                     sh = book.sheet(name)
-                    g = sh.geometry(1, 1)
-                    nrow, ncol = int(g.get("max_row") or 0), int(g.get("max_col") or 0)
-                    if nrow * ncol > MAX_SHEET_CELLS:
-                        skipped.append({"file": path.name, "sheet": name,
-                                        "why": f"{nrow}×{ncol} 格，超过单表上限 {MAX_SHEET_CELLS}"})
-                        continue
+                    nrow, _ncol = sh.extent()
                     scanned["sheets"] += 1
+                    got = 0
                     for _r1, _r2, cells in sh.iter_cells(1, max(nrow, 1)):
                         scanned["cells"] += len(cells)
                         if scanned["cells"] > MAX_TOTAL_CELLS:
                             stopped = True
                             break
+                        got += len(cells)
                         for (r, c), cell in cells.items():
                             raw = cell.raw
                             if raw is None or raw == "":
@@ -168,6 +168,15 @@ def find(files, value, sheet: str | None = None,
                                     "value": shown,
                                     "label": label,
                                 })
+                        # 上限按"真的扫了多少格"算，不按 dimension 的行×列算。
+                        # 后者会被残留格式撑爆：977 行 × 16366 列 = 1600 万，
+                        # 而真实内容只有 1.7 万格——按面积判会把整张表跳过不扫。
+                        if got >= MAX_SHEET_CELLS:
+                            partial.append({
+                                "file": path.name, "sheet": name,
+                                "why": f"只扫到第 {_r2} 行（已扫 {got:,} 格，"
+                                       f"到单表上限 {MAX_SHEET_CELLS:,}），后面的行没扫"})
+                            break
                     if stopped:
                         break
                 except Exception as exc:                    # noqa: BLE001
@@ -199,4 +208,8 @@ def find(files, value, sheet: str | None = None,
                           "先用 xl_sheets 缩到几本，或用 sheet= 限定表名")
     if skipped:
         out["skipped"] = skipped
+    if partial:
+        out["partial"] = partial
+        out["partial_note"] = ("这些表只扫了一部分，命中数不代表全表——"
+                               "要提高上限或缩小范围，用 sheet= 指定表名")
     return out

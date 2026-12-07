@@ -23,6 +23,7 @@ import re
 import sqlite3
 
 from .sheetfast import FastBook, col_letter, split_ref
+from . import sqlcache
 
 # 表头行超过这个数还没找到文字，就认为这张表没有表头
 MAX_HEADER_SCAN = 20
@@ -101,18 +102,39 @@ def query(file: str | pathlib.Path, sheet: str, sql: str, header_row: int | None
         raise ValueError("只允许 SELECT / WITH：这个工具是用来查的，改表请用 xl_write")
 
     fpath = pathlib.Path(file)
+
+    # 每次都重新解析一百多万格是本工具最贵的一笔开销（11 万行实测 5~6 秒），
+    # 而 DSH 每次调用都是新进程，进程内缓存用不上。建好的表按内容指纹落盘，
+    # 同一份文件再查就是打开一个 sqlite 文件。
+    key = sqlcache.cache_key(fpath, sheet, header_row, region)
+    hit = sqlcache.load(key)
+    if hit is not None:
+        con0, meta0 = hit
+        try:
+            out = _answer(con0, meta0, stmt, limit, fpath, sheet)
+        finally:
+            con0.close()
+        return out
+
     kept_rows = 0
     no_cache = 0
     coerce_count = 0
-    coerce_failed: list[dict] = []
+    # 按列记账，不按格子记账：调用方要的是"哪一列脏、脏了多少格"，
+    # 而"如 三"这种样本既说不清位置，又在每次查询里重复一遍——纯噪声。
+    coerce_by_col: dict[str, int] = {}
+    coerce_first: dict[str, str] = {}
 
+    meta: dict | None = None
     con = sqlite3.connect(":memory:")
     try:
         with FastBook(fpath) as book:
             sh = book.sheet(sheet)
-            probe = sh.geometry(1, 1)
-            max_row = max(probe["max_row"], 1)
-            max_col = max(probe["max_col"], 1)
+            # 用真实内容圈范围，不按 <dimension>：977 行 × 16366 列那种被残留
+            # 格式撑宽的表，按 dimension 建表会先撞上 sqlite 的列数上限，
+            # 或者造出 1.6 万个空列。
+            max_row, max_col = sh.content_extent()
+            max_row = max(max_row, 1)
+            max_col = max(max_col, 1)
 
             if region:
                 a, _, b = region.partition(":")
@@ -131,7 +153,7 @@ def query(file: str | pathlib.Path, sheet: str, sql: str, header_row: int | None
                 # 探不出来再退回首行。
                 from . import profile as _pf
                 band_end = min(r2, r1 + _pf._HEADER_SCAN_LIMIT)
-                band = sh.scan(r1, band_end)["cells"]
+                band = sh.cells(r1, band_end)
 
                 def _at(rr, cc, _b=band):
                     x = _b.get((rr, cc))
@@ -220,8 +242,9 @@ def query(file: str | pathlib.Path, sheet: str, sql: str, header_row: int | None
                             # 静默变 NULL 会让 SUM 少算而不报警，这比报错更危险。
                             row.append(v)
                             coerce_count += 1
-                            if len(coerce_failed) < 5:
-                                coerce_failed.append({"column": names[i], "value": v})
+                            col = names[i]
+                            coerce_by_col[col] = coerce_by_col.get(col, 0) + 1
+                            coerce_first.setdefault(col, v)
                     if not has:
                         continue
                     kept_rows += 1
@@ -234,32 +257,58 @@ def query(file: str | pathlib.Path, sheet: str, sql: str, header_row: int | None
                 del chunk, batch
 
             cols_meta[0]["non_empty"] = kept_rows
-            try:
-                cur = con.execute(stmt)
-            except sqlite3.OperationalError as exc:
-                # 「no such column: Col5」是最常见的返工来源：表头是中文，模型却按位置
-                # 猜了个列名。把真实列名贴回去，省掉一整轮"试错—看报错—再试"。
-                msg = str(exc)
-                if "no such column" in msg:
-                    # 列名(位置) 一起给：只要位置，模型下次就不用猜列名。
-                    listed = " | ".join(
-                        f"{m['name']}({i})" for i, m in enumerate(cols_meta)
-                    )
-                    raise ValueError(
-                        f"{msg}。表 t 的列（名(位置)）：{listed}"
-                        "。列名是表头原文，含空格或 SQL 保留字（AS/ORDER/GROUP…）要加双引号；"
-                        "没有表头的那几列叫「未命名7」这种"
-                    ) from None
-                if "no such table" in msg:
-                    raise ValueError(f"{msg}。表名固定为 t") from None
-                raise
-            fetched = cur.fetchmany(limit + 1)
-            truncated = len(fetched) > limit
-            rows = [list(r) for r in fetched[:limit]]
-            columns = [d[0] for d in cur.description] if cur.description else []
+            meta = {
+                "cols_meta": cols_meta,
+                "kept_rows": kept_rows,
+                "no_cache": no_cache,
+                "coerce_count": coerce_count,
+                "coerce_by_column": coerce_by_col,
+                "coerce_first": coerce_first,
+                "hrow": hrow, "c1": c1, "c2": c2, "r2": r2,
+                "cells": kept_rows * ncols,
+            }
+            return _answer(con, meta, stmt, limit, fpath, sheet)
     finally:
+        # 表建好了就落盘，哪怕这次 SQL 本身写错了——错的是查询，不是数据。
+        if meta and meta.get("cells", 0) >= sqlcache.MIN_CELLS:
+            sqlcache.store(key, con, meta)
         con.close()
 
+
+def _answer(con: sqlite3.Connection, meta: dict, stmt: str, limit: int,
+            fpath: pathlib.Path, sheet: str) -> dict:
+    """在（刚建好或缓存读回的）表上执行一条 SQL，拼返回。
+
+    缓存命中和现场建库走的是同一段代码：两条路各写一遍"怎么执行、怎么报错"，
+    迟早在一条上改、另一条上不改，而那种不一致只会以"缓存了的表报错不一样"
+    这种最难查的形式出现。
+    """
+    cols_meta = meta["cols_meta"]
+    try:
+        cur = con.execute(stmt)
+    except sqlite3.OperationalError as exc:
+        # 「no such column: Col5」是最常见的返工来源：表头是中文，模型却按位置
+        # 猜了个列名。把真实列名贴回去，省掉一整轮"试错—看报错—再试"。
+        msg = str(exc)
+        if "no such column" in msg:
+            # 列名(位置) 一起给：只要位置，模型下次就不用猜列名。
+            listed = " | ".join(
+                f"{m['name']}({i})" for i, m in enumerate(cols_meta)
+            )
+            raise ValueError(
+                f"{msg}。表 t 的列（名(位置)）：{listed}"
+                "。列名是表头原文，含空格或 SQL 保留字（AS/ORDER/GROUP…）要加双引号；"
+                "没有表头的那几列叫「未命名7」这种"
+            ) from None
+        if "no such table" in msg:
+            raise ValueError(f"{msg}。表名固定为 t") from None
+        raise
+    fetched = cur.fetchmany(limit + 1)
+    truncated = len(fetched) > limit
+    rows = [list(r) for r in fetched[:limit]]
+    columns = [d[0] for d in cur.description] if cur.description else []
+    no_cache = meta["no_cache"]
+    c1, c2, hrow, r2 = meta["c1"], meta["c2"], meta["hrow"], meta["r2"]
     return {
         "file": str(fpath), "sheet": sheet, "sql": stmt,
         "region": f"{col_letter(c1)}{hrow}:{col_letter(c2)}{r2}",
@@ -267,11 +316,15 @@ def query(file: str | pathlib.Path, sheet: str, sql: str, header_row: int | None
         "types": [m["type"] for m in cols_meta],
         "rows": rows,
         "row_count": len(rows),
-        "table_rows": kept_rows,
+        "table_rows": meta["kept_rows"],
         "truncated": truncated,
         "limit": limit,
         "formula_no_cache": no_cache,
-        "coerce_failed": {"count": coerce_count, "samples": coerce_failed[:5]},
+        "coerce_failed": {"count": meta["coerce_count"],
+                          "by_column": meta.get("coerce_by_column") or {},
+                          "samples": [{"column": c, "value": v}
+                                      for c, v in list(
+                                          (meta.get("coerce_first") or {}).items())[:3]]},
         "note": (f"{no_cache} 个公式格没有缓存值，这些格在 SQL 里是 NULL——"
                  f"要参与计算得先 xl_recalc" if no_cache else None),
     }

@@ -23,6 +23,9 @@ from .sheetfast import FastBook, col_letter
 # 纯规模分档，无业务含义；只是让模型扫一眼就知道哪几张值得看
 BANDS = ((20, "tiny"), (200, "small"), (5000, "medium"), (10 ** 9, "large"))
 
+# 列数超过这个数才去量"真实内容到第几列"：量一次要整表解压，宽表白付这笔钱
+CONTENT_CHECK_COLS = 256
+
 
 def _band(rows: int) -> str:
     for limit, name in BANDS:
@@ -37,9 +40,11 @@ def _one(path: pathlib.Path, top: int) -> dict:
     try:
         with FastBook(path) as book:
             sheets = []
+            phantom = []
             for meta in book.sheets_meta():
-                rows, cols = book.sheet(meta["name"]).size_fast()
-                sheets.append({
+                sh = book.sheet(meta["name"])
+                rows, cols = sh.size_fast()
+                item = {
                     "index": meta["index"],
                     "name": meta["name"],
                     "state": meta["state"],
@@ -47,14 +52,28 @@ def _one(path: pathlib.Path, top: int) -> dict:
                     "cols": cols,
                     "size": _band(rows),
                     "region": f"A1:{col_letter(max(cols, 1))}{max(rows, 1)}",
-                })
+                }
+                # 列数异常宽时才量一次真实内容。不加这段，"977 行 × 16366 列"
+                # 会让调用方（包括 xl_read 的默认区域）按 1.6 万个空列去圈范围。
+                if cols > CONTENT_CHECK_COLS:
+                    try:
+                        crows, ccols = sh.content_extent()
+                    except Exception:                 # noqa: BLE001 - 量不出来就不报
+                        crows = ccols = 0
+                    if ccols and ccols < cols:
+                        item["content_cols"] = ccols
+                        item["content_rows"] = crows or rows
+                        item["region"] = (f"A1:{col_letter(ccols)}"
+                                          f"{max(crows or rows, 1)}")
+                        phantom.append((meta["name"], cols, ccols))
+                sheets.append(item)
     except Exception as exc:                      # noqa: BLE001 - 坏文件要如实报
         return {"file": str(path), "error": f"{type(exc).__name__}: {exc}"[:300]}
 
     by_rows = sorted((s for s in sheets if s["rows"] > 0),
                      key=lambda s: -s["rows"])[:top]
     hidden = [s["name"] for s in sheets if s["state"] != "visible"]
-    return {
+    out = {
         "file": str(path),
         "sheet_count": len(sheets),
         "hidden": hidden,
@@ -63,6 +82,15 @@ def _one(path: pathlib.Path, top: int) -> dict:
         "by_rows": [{"name": s["name"], "rows": s["rows"], "cols": s["cols"]}
                     for s in by_rows],
     }
+    if phantom:
+        out["phantom_cols"] = [
+            {"sheet": n, "cols": c, "content_cols": cc} for n, c, cc in phantom]
+        out["phantom_note"] = (
+            "有工作表被残留格式撑宽（dimension 到 "
+            + "、".join(f"{n}: {c} 列" for n, c, _ in phantom[:3])
+            + "）。content_cols 是真实内容的最右列；圈区域、估代价按 content_cols 算，"
+              "不要按 cols。")
+    return out
 
 
 def survey(files, top: int = 5) -> dict:

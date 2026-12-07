@@ -63,8 +63,8 @@ def profile(file: str | pathlib.Path, sheet: str, region: str | None = None,
             sample_rows: int = SAMPLE_ROWS) -> dict:
     with FastBook(file) as book:
         sh = book.sheet(sheet)
-        g = sh.geometry(1, 1)
-        c1, r1, c2, r2 = _bounds(region, g["max_row"], g["max_col"])
+        g_r, g_c = sh.content_extent()
+        c1, r1, c2, r2 = _bounds(region, g_r, g_c)
         available = max(0, r2 - r1 + 1)          # 区域本来有多少行
         r2 = min(r2, r1 + sample_rows - 1)       # 实际扫多少行
         cells = sh.scan(r1, r2)["cells"]
@@ -243,8 +243,8 @@ def headers(file: str | pathlib.Path, sheet: str, region: str | None = None,
 
     with FastBook(file) as book:
         sh = book.sheet(sheet)
-        g = sh.geometry(1, 1)
-        c1, r1, c2, r2 = _bounds(region, g["max_row"], g["max_col"])
+        g_r, g_c = sh.content_extent()
+        c1, r1, c2, r2 = _bounds(region, g_r, g_c)
         band_end = min(r2, r1 + max(1, int(sample_rows)) + _HEADER_SCAN_LIMIT + 1)
         cells = sh.scan(min(r1, r2), max(r1, band_end))["cells"]
         # 日期要按数字格式判，而格式只在 FastBook 开着的时候拿得到
@@ -308,10 +308,24 @@ def headers(file: str | pathlib.Path, sheet: str, region: str | None = None,
                        f"——第 {rows[0]} 行起已经有金额这类数字了，给多了会把数据行"
                        "当表头，列路径里混进数字")
 
+    # 整行只有一个非空格的表头行是"标题/说明"，不是某一列的表头。
+    # 合并单元格只在左上角存值，于是标题会变成 A 列独有的上级路径
+    # （"XX公司结算书汇总 / 科目1"），而 B~F 只有"科目2"——xl_align 按路径
+    # 匹配时，同一个表头就因为这一格对不上，看起来像两张表结构不同。
+    banner: set[int] = set()
+    if c2 > c1:
+        filled = {r: sum(1 for c in range(c1, c2 + 1) if at(r, c) is not None)
+                  for r in range(r1, h_end + 1)}
+        banner = {r for r, n in filled.items() if n == 1}
+        if len(banner) == len(filled):
+            banner = set()                    # 每一行都只有一格 = 单列表，别乱跳
+
     cols = []
     for c in range(c1, c2 + 1):
         parts: list[str] = []
         for r in range(r1, h_end + 1):
+            if r in banner:
+                continue
             v = at(r, c)
             if v is None:
                 continue

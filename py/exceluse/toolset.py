@@ -250,8 +250,13 @@ def _fmt_sheets(r: dict) -> str:
         out.append(f"【{name}】{b.get('sheet_count')} 张表{hid}")
         for s in b.get("sheets") or []:
             mark = "" if s.get("state") == "visible" else f" [{s.get('state')}]"
+            # 被残留格式撑宽的表：物理宽度和真实内容宽度一起给。
+            # 只报 16366 列会让人以为真有一万六千列，圈区域时白圈。
+            cc = s.get("content_cols")
+            size_txt = (f"{s.get('cols')}列（实 {cc}）" if cc
+                        else f"{s.get('cols')}列")
             out.append(f"  {str(s.get('index')).rjust(2)}. {shown(s.get('name'))}"
-                       f"  {s.get('rows')}行×{s.get('cols')}列  {s.get('size')}{mark}  {s.get('region')}")
+                       f"  {s.get('rows')}行×{size_txt}  {s.get('size')}{mark}  {s.get('region')}")
         clash: dict[str, list] = {}
         for s in b.get("sheets") or []:
             clash.setdefault(str(s.get("name")).strip(), []).append(s.get("index"))
@@ -264,6 +269,8 @@ def _fmt_sheets(r: dict) -> str:
         if b.get("by_rows"):
             out.append("  行数最多：" + " / ".join(
                 f"{s['name']}({s['rows']}×{s['cols']})" for s in b["by_rows"]))
+        if b.get("phantom_note"):
+            out.append("  ⚠ " + b["phantom_note"])
         out.append("")
     if missing:
         # 批量这条路径不走 friendly，报错里只有解析后的绝对路径。模型看见
@@ -301,10 +308,12 @@ def _fmt_sql(r: dict) -> str:
             for c, n, t, s0 in mixed[:3]))
     cf = r.get("coerce_failed") or {}
     if cf.get("count"):
-        sample = (cf.get("samples") or [{}])[0].get("value")
-        warn.append(f"有 {cf['count']} 个格子看起来是数字却转不成数值"
-                    f"（如 {json.dumps(sample, ensure_ascii=False)}），"
-                    "它们在 SUM 里会被当 0 —— 这些是脏数据，值得先看清楚")
+        by = cf.get("by_column") or {}
+        where = "、".join(f"「{k}」{v} 格" for k, v in list(by.items())[:3])
+        warn.append(f"有 {cf['count']} 个格子看着是数字却转不成数值"
+                    + (f"（{where}）" if where else "")
+                    + "；它们在这几列里是文本，SUM 会跳过——是脏数据，"
+                      "先看清是什么，或按文本口径处理")
     # 不再回显列类型：它每行都占一整行，而"某列意外是 TEXT"这件事
     # 已经被 coerce_failed 单独报了，重复一遍只是噪声。
     return "\n".join([head, f"列：{cols}", *body, *([""] + warn if warn else [])])
@@ -545,11 +554,12 @@ def _read(args: dict) -> list[dict]:
         # 最常见的意图，白浪费一步。
         region = t.get("region")
         if not region:
+            # 默认区域按真实内容量，不按 <dimension>：被格式撑宽的表（977×16366）
+            # 按 dimension 会读回一万六千列空值。
             from .sheetfast import FastBook, col_letter
             with FastBook(_abs(t["file"])) as bk:
-                gg = bk.sheet(t["sheet"]).geometry(1, 1)
-            region = (f"A1:{col_letter(max(1, gg['max_col']))}"
-                      f"{max(1, gg['max_row'])}")
+                cr, cc = bk.sheet(t["sheet"]).content_extent()
+            region = f"A1:{col_letter(max(1, cc))}{max(1, cr)}"
         try:
             r = kit.read_region(_abs(t["file"]), t["sheet"], region,
                                 t.get("as") or "value", max_rows=t.get("max_rows") or 500)
@@ -612,14 +622,20 @@ def _read(args: dict) -> list[dict]:
 def _fmt_find(r: dict) -> str:
     sc = r.get("scanned") or {}
     n = r.get("query_count") or 1
+    # 有表只扫了一部分时，"命中 0 处"不能再说成"根本不存在"——
+    # 在核对里"没找到"是一个结论，而这个结论此刻不成立。
+    partly = bool(r.get("partial"))
     lines = [f"扫了 {sc.get('files')} 个文件 / {sc.get('sheets')} 张表 / "
              f"{sc.get('cells', 0):,} 格" + (f"，{n} 个查询" if n > 1 else "")]
     for item in r.get("results") or []:
         q = item.get("query")
         hits = item.get("hits") or []
         if not hits:
-            lines.append(f"  {q} —— 命中 0 处：这个值在候选文件里根本不存在"
-                         "（在核对里这是一个结论，不是失败）")
+            if partly:
+                lines.append(f"  {q} —— 已扫的部分里 0 处（有表没扫完，不能据此断定不存在）")
+            else:
+                lines.append(f"  {q} —— 命中 0 处：这个值在候选文件里根本不存在"
+                             "（在核对里这是一个结论，不是失败）")
             continue
         lines.append(f"  {q} —— 命中 {item.get('hit_count')} 处"
                      + ("（已截断）" if item.get("truncated") else ""))
@@ -636,6 +652,11 @@ def _fmt_find(r: dict) -> str:
     if r.get("skipped"):
         lines.append("未扫：" + "；".join(
             f"{x['file']}/{x['sheet']} {x['why']}" for x in r["skipped"][:3]))
+    if r.get("partial"):
+        # 扫了一部分的表：命中数在这几张上不是全表结论
+        lines.append("只扫了一部分：" + "；".join(
+            f"{x['file']}/{x['sheet']} {x['why']}" for x in r["partial"][:3]))
+        lines.append(f"（{r.get('partial_note')}）")
     lines.append("命中只是候选，不等于对上；想知道「这张表在讲什么」，"
                  "用 xl_look / xl_read(as=\"headers\")，别从命中里推结构。")
     return "\n".join(lines)

@@ -425,6 +425,8 @@ class FastBook:
 _CELL = re.compile(rb"<c\b([^>]*?)(?:/>|>(.*?)</c>)", re.S)
 _ROW = re.compile(rb"<row\b([^>]*?)(?:/>|>(.*?)</row>)", re.S)
 _ROW_TAG_ONLY = re.compile(rb"<row\b([^>]*?)/?>")
+# 只取 ref 里的列字母：`<c r="AR12"` 里的 AR
+_CELL_REF = re.compile(rb'<c\b[^>]*?\br="([A-Z]{1,3})\d+"')
 _TAG_ATTR = re.compile(rb'([A-Za-z_][\w.:-]*)="([^"]*)"')
 _V = re.compile(rb"<v>(.*?)</v>", re.S)
 _INNER = re.compile(rb"<t\b[^>]*>(.*?)</t>", re.S)
@@ -480,6 +482,8 @@ class FastSheet:
         self._scan_cache: dict[tuple, dict] = {}
         self._blob: bytes | None = None
         self._size: tuple[int, int] | None = None
+        self._content: tuple[int, int] | None = None
+        self._extent: tuple[int, int] | None = None
 
     def size_fast(self, head_bytes: int = 512 * 1024) -> tuple[int, int]:
         """只要 used range (max_row, max_col)，不物化任何单元格。
@@ -606,6 +610,57 @@ class FastSheet:
         except ValueError:
             return None
 
+    def extent(self) -> tuple[int, int]:
+        """used range：`<dimension>` 与窗口内实际扫到的取大。
+
+        比 `geometry(1,1)` 便宜：不扫行高、列宽、合并，也不建逐行元信息。
+        只要"这张表多大"就问它，要画图才用 geometry。
+        """
+        if self._extent is not None:
+            return self._extent
+        data = self._data()
+        self._extent = self._dimension(data[:HEAD_KEEP], data[-TAIL_KEEP:])
+        return self._extent
+
+    def content_extent(self) -> tuple[int, int]:
+        """真实内容的最右列 / 最下行：只看真的出现过的 `<row>` 和 `<c>`。
+
+        为什么不采信 `<dimension>`：导出工具和"整行刷底色"会把 used range
+        撑到 XFD，而真实内容往往只有十几列。977×16366 这种数字是物理事实，
+        但拿它去圈区域就是被格式垃圾牵着走——实测已经踩过两次：
+
+        - `xl_read` 不给 region 时会读回 16366 列空值；
+        - `xl_find` 因为 977×16366 超过单表上限，**把整张表跳过不扫**，
+          回答"没找到"而其实没看。
+
+        代价是一次完整解压（100MB XML 约 0.1s），所以只在可疑时调用：
+        `xl_sheets` 仅在列数超过 CONTENT_CHECK_COLS 时才付这笔钱。
+        """
+        if self._content is not None:
+            return self._content
+        data = self._data()
+        self._content = self._observed(data[:HEAD_KEEP], data[-TAIL_KEEP:])
+        return self._content
+
+    @staticmethod
+    def _observed(head: bytes, tail: bytes = b"") -> tuple[int, int]:
+        """窗口内实际出现过的最大行号 / 最大列号（不掺 `<dimension>`）。"""
+        max_r = 0
+        for piece in (tail, head):
+            for mm in _ROW_TAG_ONLY.finditer(piece):
+                a = _attr_dict(mm.group(1))
+                raw = a.get("r")
+                if raw and raw.isdigit():
+                    max_r = max(max_r, int(raw))
+        max_c = 0
+        for piece in (tail, head):
+            for mm in _CELL_REF.finditer(piece):
+                try:
+                    max_c = max(max_c, col_index(mm.group(1).decode()))
+                except (ValueError, KeyError):
+                    continue
+        return max_r, max_c
+
     @staticmethod
     def _dimension(head: bytes, tail: bytes = b"") -> tuple[int, int]:
         """整表 used range。
@@ -622,26 +677,7 @@ class FastSheet:
         1113 行，若拿窗口值当准就会把大表报小（这个坑 v0.1 踩过）。
         """
         got = FastSheet._dimension_tag(head)
-
-        # 退路：行号取 row 标签里的最大值，列号取单元格 ref 里的最大值
-        max_r = max_c = 0
-        for piece in (tail, head):
-            for mm in _ROW_TAG_ONLY.finditer(piece):
-                a = _attr_dict(mm.group(1))
-                raw = a.get("r")
-                if raw and raw.isdigit():
-                    max_r = max(max_r, int(raw))
-        for mm in re.finditer(rb'<c\b[^>]*?\br="([A-Z]{1,3})\d+"', tail or head):
-            try:
-                max_c = max(max_c, col_index(mm.group(1).decode()))
-            except (ValueError, KeyError):
-                continue
-        if not max_c:
-            for mm in re.finditer(rb'<c\b[^>]*?\br="([A-Z]{1,3})\d+"', head):
-                try:
-                    max_c = max(max_c, col_index(mm.group(1).decode()))
-                except (ValueError, KeyError):
-                    continue
+        max_r, max_c = FastSheet._observed(head, tail)
 
         if got:
             return max(got[0], max_r), max(got[1], max_c)
