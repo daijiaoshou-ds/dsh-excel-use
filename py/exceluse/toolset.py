@@ -430,11 +430,33 @@ def _label(i: int, many: bool, t: dict) -> str:
     return f"【{i}】{pathlib.Path(str(t.get('file', ''))).name} / {t.get('sheet', '')}"
 
 
+def _fail_block(blocks: list[dict], fails: list[str], pre: str,
+                exc: BaseException, what: str = "失败") -> None:
+    """批量里一个目标失败：记下是谁，正文里留一块，最后统一点名。"""
+    fails.append(pre or "某个目标")
+    blocks.append(_text(f"{pre} {what}：{friendly(exc)}"))
+
+
+def _partial_note(fails: list[str], total: int) -> list[dict]:
+    """批量里没全成，抬头必须先说一句。
+
+    失败块和正常块并排时，模型略读会当成"都成了"——真发生过：一批 7 个目标，
+    其中一个抛错，报告里照抄了另外 6 个的结果。这里也不能指望 isError：传输层是
+    stderr + 退出码，一置错，已经拿到的 6 份数据一起丢。放抬头而不是收尾，是因为
+    长的批量结果尾部可能被截断，错误得活到截断之后。
+    """
+    if not fails:
+        return []
+    who = "、".join(fails[:6]) + ("等" if len(fails) > 6 else "")
+    return [_text(f"⚠ {total} 个目标里 {len(fails)} 个失败：{who}——其余结果可用")]
+
+
 def _look(args: dict) -> list[dict]:
     from . import viewport
     items = _each(args)
     many = len(items) > 1
     blocks: list[dict] = []
+    fails: list[str] = []
     for i, t in enumerate(items, 1):
         pre = _label(i, many, t)
         try:
@@ -456,11 +478,11 @@ def _look(args: dict) -> list[dict]:
         except Exception as exc:
             if not many:
                 raise          # 单张表失败照旧报错；批量才做隔离
-            blocks.append(_text(f"{pre} 失败：{friendly(exc)}"))
+            _fail_block(blocks, fails, pre, exc)
             continue
         blocks.append(_text(f"{pre}\n{head}" if pre else head))
         blocks.append(_image(meta["image"]))
-    return blocks
+    return _partial_note(fails, len(items)) + blocks
 
 
 def _fmt_headers(r: dict) -> str:
@@ -505,6 +527,7 @@ def _read(args: dict) -> list[dict]:
     items = _each(args)
     many = len(items) > 1
     blocks: list[dict] = []
+    fails: list[str] = []
     for i, t in enumerate(items, 1):
         pre = _label(i, many, t)
         if (t.get("as") or "value") == "headers":
@@ -531,7 +554,7 @@ def _read(args: dict) -> list[dict]:
             except Exception as exc:
                 if not many:
                     raise
-                blocks.append(_text(f"{pre} 失败：{friendly(exc)}"))
+                _fail_block(blocks, fails, pre, exc)
                 continue
             blocks.append(_text(f"{pre}\n{body}" if pre else body))
             continue
@@ -546,7 +569,7 @@ def _read(args: dict) -> list[dict]:
             except Exception as exc:
                 if not many:
                     raise
-                blocks.append(_text(f"{pre} 失败：{friendly(exc)}"))
+                _fail_block(blocks, fails, pre, exc)
                 continue
             blocks.append(_text(f"{pre}\n{body}" if pre else body))
             continue
@@ -568,7 +591,7 @@ def _read(args: dict) -> list[dict]:
             # 只有批量才做隔离：6 张表有一张名字写错，剩下 5 张仍然要看。
             if not many:
                 raise
-            blocks.append(_text(f"{pre} 失败：{friendly(exc)}"))
+            _fail_block(blocks, fails, pre, exc)
             continue
         out = {"sheet": t["sheet"], "region": region,
                "row_count": r.get("row_count"), "total_rows": r.get("total_rows"),
@@ -585,11 +608,18 @@ def _read(args: dict) -> list[dict]:
             if arr:
                 extra = f"{arr} 格是数组公式（CSE），全部公式原文用 xl_formulas"
                 out["hint"] = (out["hint"] + "；" + extra) if out.get("hint") else extra
-        if (t.get("fmt") or "json").lower() == "tsv":
+        want_tsv = (t.get("fmt") or "json").lower() == "tsv"
+        if want_tsv and (t.get("as") or "value") == "both":
+            # fmt 是排版偏好，as 是语义——两者冲突时该让排版让步，不该否掉整次取数。
+            # 原来这里直接抛错，实测两次（A2:D110、A2:D71）都是零个格子回来；而模型
+            # 从「不能配」里学到的是"参数非法"，其实只是两栏装不下 {v,f,t} 而已。
+            want_tsv = False
+            note = ("你要了 fmt=tsv，但 as=both 的值+公式挤不进两栏，这次按 json 给；"
+                    "要压体积就用 as=value 或 as=formula 配 tsv")
+            out["hint"] = (out["hint"] + "；" + note) if out.get("hint") else note
+        if want_tsv:
             # 每格 `{"v":..,"f":..,"t":..}` 在几百行时是纯浪费：同样内容 TSV 小一个量级。
             # 缺省仍是 json（结构稳定），要压体积时才显式要 tsv。
-            if (t.get("as") or "value") == "both":
-                raise ValueError("as=both 不能配 fmt=tsv（值+公式没法挤进两列），公式用 as=formula 单独读")
             # 第一行必须是列字母。以前只有值、没有列名，空格子又让肉眼看不出
             # 一列该对哪个值——模型真的会因此整条路放弃、回头写 Python 重新
             # dump（实测 6 次）。列字母每列 1 token，换的是这条路可信。
@@ -613,10 +643,10 @@ def _read(args: dict) -> list[dict]:
                 # 序列化也要按 target 隔离：一个坏格不该带走整批。
                 if not many:
                     raise
-                blocks.append(_text(f"{pre} 序列化失败：{friendly(exc)}"))
+                _fail_block(blocks, fails, pre, exc, what="序列化失败")
                 continue
         blocks.append(_text(f"{pre}\n{body}" if pre else body))
-    return blocks
+    return _partial_note(fails, len(items)) + blocks
 
 
 def _fmt_find(r: dict) -> str:
@@ -882,6 +912,7 @@ def _sql(args: dict) -> list[dict]:
     items = _each(args)
     many = len(items) > 1
     blocks: list[dict] = []
+    fails: list[str] = []
     for i, t in enumerate(items, 1):
         pre = _label(i, many, t)
         if not t.get("query"):
@@ -896,11 +927,11 @@ def _sql(args: dict) -> list[dict]:
             # 只有批量才做隔离：6 张表有一张名字写错，剩下 5 张仍然要看。
             if not many:
                 raise
-            blocks.append(_text(f"{pre} 失败：{friendly(exc)}"))
+            _fail_block(blocks, fails, pre, exc)
             continue
         body = _fmt_sql(r)
         blocks.append(_text(f"{pre}\n{body}" if pre else body))
-    return blocks
+    return _partial_note(fails, len(items)) + blocks
 
 
 def _align(args: dict) -> list[dict]:
@@ -944,6 +975,7 @@ def _formulas(args: dict) -> list[dict]:
     items = _each(args)
     many = len(items) > 1
     blocks: list[dict] = []
+    fails: list[str] = []
     for i, t in enumerate(items, 1):
         pre = _label(i, many, t)
         try:
@@ -953,7 +985,7 @@ def _formulas(args: dict) -> list[dict]:
             # 只有批量才做隔离：6 张表有一张名字写错，剩下 5 张仍然要看。
             if not many:
                 raise
-            blocks.append(_text(f"{pre} 失败：{friendly(exc)}"))
+            _fail_block(blocks, fails, pre, exc)
             continue
         out = {"sheet": t["sheet"], "region": t["region"], "cells": m}
         if not m:
@@ -965,7 +997,7 @@ def _formulas(args: dict) -> list[dict]:
                            if n else "区域整块是空的：区域或工作表可能给错了")
         body = json.dumps(out, ensure_ascii=False, default=_json_default)
         blocks.append(_text(f"{pre}\n{body}" if pre else body))
-    return blocks
+    return _partial_note(fails, len(items)) + blocks
 
 
 def _recalc(args: dict) -> list[dict]:
@@ -973,6 +1005,7 @@ def _recalc(args: dict) -> list[dict]:
     items = _each(args)
     many = len(items) > 1
     blocks: list[dict] = []
+    fails: list[str] = []
     for i, t in enumerate(items, 1):
         pre = _label(i, many, t)
         try:
@@ -999,11 +1032,11 @@ def _recalc(args: dict) -> list[dict]:
             # 只有批量才做隔离：6 张表有一张名字写错，剩下 5 张仍然要看。
             if not many:
                 raise
-            blocks.append(_text(f"{pre} 失败：{friendly(exc)}"))
+            _fail_block(blocks, fails, pre, exc)
             continue
         body = json.dumps(r, ensure_ascii=False)
         blocks.append(_text(f"{pre}\n{body}" if pre else body))
-    return blocks
+    return _partial_note(fails, len(items)) + blocks
 
 
 # ------------------------------------------------------------------ 规格
@@ -1087,7 +1120,8 @@ TOOLS: list[dict] = [
                                            "这种情况请显式给行数"},
             "max_rows": {"type": "integer", "description": "最多返回多少行，默认 500"},
             "fmt": {"type": "string", "enum": ["json", "tsv"],
-                    "description": "tsv 只返回值、制表符分隔，几百行时比 json 小一个量级；不能与 as=both 同用"}},
+                    "description": "tsv 只返回值、制表符分隔，几百行时比 json 小一个量级。"
+                                   "配 as=both 时自动退回 json（两栏装不下值+公式），hint 里说明"}},
             "required": [], "additionalProperties": False},
         "run": _read,
     },
@@ -1369,7 +1403,12 @@ def friendly(exc: BaseException) -> str:
         # KeyError 有两个来源：参数字典缺键（file/sheet/region），或工作表名查不到。
         # 前者该说"缺参数"，后者该说"表名错并给出可选表"——混成一句就没用了。
         if key in ("file", "sheet", "region", "query", "targets", "lines", "cells"):
-            return f"缺少参数 {key}。单张表要给 file+sheet；多张用 targets 数组"
+            # 这几个键原来共用一句"多张用 targets 数组"：缺 region 时被这么一劝，
+            # 模型会去拆 batch（真发生过）。只有缺 file 时才该说那句。
+            if key == "file":
+                return ("缺少参数 file。单张表要给 file+sheet；"
+                        "多张用 targets 数组（每项自带 file/sheet）")
+            return f"缺少参数 {key}。这次调用少了它。"
         if key.lower().startswith("worksheet") or "does not exist" in key:
             return f"工作表不存在（{key}）。先用 xl_sheets 盘点这个文件里有哪些表。"
         return f"工作表不存在：{key}。先用 xl_sheets 盘点这个文件里有哪些表。"
@@ -1387,7 +1426,22 @@ def friendly(exc: BaseException) -> str:
     if isinstance(exc, PermissionError):
         return (f"没有权限读写：{exc.filename}。文件可能正被 Excel/WPS 打开，"
                 "先关掉那个窗口。")
-    return "".join(traceback.format_exception_only(type(exc), exc)).strip()
+    if isinstance(exc, SyntaxError):
+        # 只有改仓库源码时才会出现。它和"参数写错"是两回事，混在一起会让模型回头
+        # 怀疑自己的用法；更不能把 File "...\\kit.py", line 28 和源码行漏出去——
+        # 上一次真发生了，模型真去改 openpyxl 调用。
+        return ("这个工具的内部代码有语法错误（插件自身的 bug，不是你的参数问题）。"
+                f"位置：第 {exc.lineno} 行。同一件事换条路通常还能做；"
+                "要报给维护者就把这句原样贴过去。")
+    text = "".join(traceback.format_exception_only(type(exc), exc)).strip()
+    # 去掉 "ValueError: " 这类类名：模型据此判断不了该改什么，读起来还像内部崩了。
+    # 判据都在消息里（"A1:ZZZ is not a valid coordinate or range"）。
+    name = type(exc).__name__
+    if text.startswith(name + ": "):
+        text = text[len(name) + 2:]
+    if os.environ.get("EXCELUSE_DEBUG"):
+        text += "\n[debug] " + "".join(traceback.format_tb(exc.__traceback__))[:400]
+    return text or name
 
 
 def call(name: str, args: dict) -> list[dict]:
