@@ -183,6 +183,8 @@ class Book:
         stale = self._cross_sheet_refs(sheet)
 
         ws.insert_rows(at, count)
+        _shift_merges(ws, "row", at, count, +1)
+        _shift_sizes(ws, "row", at, count, +1)
 
         # 数组公式的 ref 必须跟着走。openpyxl 的 insert_rows 只搬格子，
         # 搬过去的那份 ArrayFormula 里还写着旧 ref——公式在 S8、ref 还写 S5，
@@ -259,21 +261,47 @@ class Book:
         return entry
 
     # ------------------------------------------------------------ sheet
-    def add_sheet(self, name: str) -> dict:
-        """新增一张空工作表，追加在最后。
+    def add_sheet(self, name: str, index: int | None = None,
+                  after: str | None = None) -> dict:
+        """新增一张空工作表，默认追加在最后。
 
         为什么需要它：原来只能往**已有**工作表里写，于是「搬运说明」「核对」这类
         交付时几乎必加的说明表，唯一出路是绕开工具去用 openpyxl——一旦绕开，
         插行撑合计、公式继承、改动记录就全都拿不到了。一次真实搬运任务里，
         工具负责读、openpyxl 负责写，写的那半边一个操作都没用上。
 
+        为什么还要位置：交付表的顺序是给看的人排的——「主要物料小结」该在第 2 张，
+        而"只能在最后"的代价是整本重建（真实任务里为此把 6 张表全重写了一遍）。
+        位置只是顺序，不动任何单元格，所以它不会碰到合计区间和公式引用。
+
+        `index` 是 1-based（第几张），`after` 是"插到哪张表后面"，二选一。
+        用表名比用序号稳：序号会因为别人的增删而漂。
+
         同名必须报错：静默复用会把两张表的记录混在一起。
         """
         if name in self.wb.sheetnames:
             raise ValueError(f"工作表 {name!r} 已存在，不重复新建")
-        self.wb.create_sheet(title=name)
+        if index is not None and after is not None:
+            raise ValueError("index 与 after 二选一：给位置用 index，给参照表用 after")
+        total = len(self.wb.sheetnames)
+        if after is not None:
+            if after not in self.wb.sheetnames:
+                raise ValueError(
+                    f"after={after!r} 不存在；现在是这 {total} 张："
+                    + "、".join(map(repr, self.wb.sheetnames)))
+            pos = self.wb.sheetnames.index(after) + 2       # after 的下一张
+        elif index is not None:
+            pos = int(index)
+            if not (1 <= pos <= total + 1):
+                raise ValueError(
+                    f"index={index} 越界：现在 {total} 张，能插的位置是 "
+                    f"1~{total + 1}（1 = 最前，{total + 1} = 最后）")
+        else:
+            pos = total + 1
+        self.wb.create_sheet(title=name, index=pos - 1)     # openpyxl 是 0-based
+        where = self.wb.sheetnames.index(name) + 1
         self.log.append({"sheet": name, "cell": "整表", "before": None,
-                         "after": f"新增工作表，追加在最后（现共 {len(self.wb.sheetnames)} 张）",
+                         "after": f"新增工作表，在第 {where} 张（共 {len(self.wb.sheetnames)} 张）",
                          "kind": "add_sheet"})
         return self.log[-1]
 
@@ -325,6 +353,8 @@ class Book:
                   if isinstance(c.value, str) and c.value.startswith("=")]
 
         ws.delete_rows(at, count)
+        merged_dropped = _shift_merges(ws, "row", at, count, -1)
+        size_dropped = _shift_sizes(ws, "row", at, count, -1)
 
         moved, lost_cells = [], []
         for row, col, text in before:
@@ -347,13 +377,93 @@ class Book:
                           + (f"；公式引用收回 {len(moved)} 处" if moved else "")
                           + (f"；{len(lost_cells)} 处引用整个落在被删行里，未改"
                              if lost_cells else "")
+                          + (f"；{merged_dropped} 个合并区间随之消失"
+                             if merged_dropped else "")
+                          + (f"；{size_dropped} 条行高没了" if size_dropped else "")
                           + (f"；{len(risky)} 处跨表引用未调整" if risky else ""),
                  "kind": "delete_rows", "moved": moved,
+                 "merges_dropped": merged_dropped,
+                 "sizes_dropped": size_dropped,
                  "totals": [m for m in moved
                             if any(k in (m.get("before") or "").upper()
                                    for k in ("SUBTOTAL", "SUM("))][:20],
                  "unresolvable": lost_cells[:20],
                  "cross_sheet_stale": risky[:20]}
+        self.log.append(entry)
+        return entry
+
+    def delete_cols(self, sheet: str, at, count: int = 1) -> dict:
+        """删掉 at 起的 count 列（at 收列字母，也收数字）。
+
+        与 delete_rows 有一处**故意的不同**：不调整公式引用，只点名。
+
+        为什么：删列在真实任务里几乎都是版面清理——布局留下的空列、自己加错的
+        列、源表带来的不要的列。这三种里，被删的列本来就不该再参与计算，引用它的
+        公式通常也是该一起没的。而"删掉中间一列之后 =SUM(K2:L2) 该收成 K2:L2
+        还是整段不动"，取决于作者想让这一格算什么，工具猜就是替人做主。
+        这条和跨表引用一个规矩：**不猜，但必须可见。**
+
+        值、合并区间、列宽这三样是机械的，必须跟着走——不跟就会坏，而且多半是
+        "一打开就看得见"的坏：合并还盖到 M 而数据只到 L，列宽留在原字母上。
+        """
+        from openpyxl.utils import column_index_from_string, get_column_letter
+
+        ws = self.wb[sheet]
+        if isinstance(at, str):
+            s = at.strip().replace("$", "")
+            if s.isdigit():
+                col = int(s)
+            else:
+                try:
+                    col = column_index_from_string(s.upper())
+                except ValueError:
+                    raise ValueError(
+                        f"at={at!r} 不是一个列：给列字母（K）或列号（11）") from None
+        else:
+            col = int(at)
+        count = int(count)
+        if col < 1:
+            raise ValueError("at 必须 >= 1")
+        if count < 1:
+            raise ValueError("count 必须 >= 1")
+        last = ws.max_column or 0
+        if col + count - 1 > last:
+            raise ValueError(
+                f"要删第 {get_column_letter(col)}~"
+                f"{get_column_letter(col + count - 1)} 列，但这张表只到 "
+                f"{get_column_letter(max(last, 1))} 列")
+
+        # 删掉的内容要报：删错列是这类操作最可能的失误
+        dropped, samples = 0, []
+        for r in range(1, (ws.max_row or 0) + 1):
+            for c in range(col, col + count):
+                v = ws.cell(row=r, column=c).value
+                if v not in (None, ""):
+                    dropped += 1
+                    if len(samples) < 3:
+                        samples.append(_preview(v))
+
+        stale = _formulas_touching_cols(self.wb, sheet, col)
+
+        ws.delete_cols(col, count)
+        merged_dropped = _shift_merges(ws, "col", col, count, -1)
+        size_dropped = _shift_sizes(ws, "col", col, count, -1)
+
+        where = (get_column_letter(col) if count == 1
+                 else f"{get_column_letter(col)}~{get_column_letter(col + count - 1)}")
+        desc = f"删除第 {where} 列"
+        if dropped:
+            desc += f"；带走 {dropped} 个非空格（{'、'.join(samples)}）"
+        if merged_dropped:
+            desc += f"；{merged_dropped} 个合并区间随之消失"
+        if size_dropped:
+            desc += f"；{size_dropped} 条列宽/行高没了"
+        if stale:
+            desc += f"；{len(stale)} 处公式引用了这几列右侧，未调整"
+        entry = {"sheet": sheet, "cell": f"{where}:删除{count}列", "before": None,
+                 "after": desc, "kind": "delete_col",
+                 "cells_dropped": dropped, "samples": samples,
+                 "formula_stale": stale[:50], "formula_stale_count": len(stale)}
         self.log.append(entry)
         return entry
 
@@ -433,6 +543,20 @@ class Book:
 
         fmt_only = (values is None and formula is None and not from_file)
 
+        # 数据先读进来：单格 region 要按它的实际形状撑开，而"撑开"必须发生在
+        # 数组公式检查之前——否则撑进 CSE 区里时，检查只看了 A1 那一格。
+        if from_file:
+            values = read_matrix(values_file, encoding)
+        start_ref = f"{get_column_letter(c1)}{r1}"
+        expanded = False
+        if formula is None and nr == 1 and nc == 1:
+            grow_r, grow_c = _shape_of(values)
+            if grow_r > 1 or grow_c > 1:
+                nr, nc = grow_r, grow_c
+                r2, c2 = r1 + grow_r - 1, c1 + grow_c - 1
+                region = f"{start_ref}:{get_column_letter(c2)}{r2}"
+                expanded = True
+
         # 只刷格式可以落在数组公式上（不动值），真要写值/写公式才拦
         if not fmt_only and not allow_array_break:
             spans = _array_spans_in(ws, c1, r1, c2, r2)
@@ -457,8 +581,6 @@ class Book:
             targets = [(r, c, _KEEP)
                        for r in range(r1, r2 + 1) for c in range(c1, c2 + 1)]
         else:
-            if from_file:
-                values = read_matrix(values_file, encoding)
             grid = _normalize_values(values, nr, nc, region)
             if not grid:
                 raise ValueError(f"{values_file or 'values'} 里没有数据行")
@@ -506,12 +628,17 @@ class Book:
         else:
             origin = f"来自 {pathlib.Path(values_file).name}，" if from_file else ""
             desc = f"{origin}{len(targets)} 个值（首格 {_preview(targets[0][2])}）"
+            if expanded:
+                desc += f"；单格 {start_ref} 已按数据撑开到 {region}"
         entry = {"sheet": sheet, "cell": region, "before": first_before,
                  "after": desc,
                  "kind": ("range_formula" if formula is not None
                           else "range_format" if fmt_only else "range_values"),
                  "cells": len(targets), "rows_written": rows_written,
                  "source": source}
+        if expanded:
+            # 让调用方在**返回值里**看到实际落到哪儿了，不必再开一次文件确认
+            entry["expanded"] = region
         self.log.append(entry)
         return entry
 
@@ -982,6 +1109,155 @@ def _preview(v, limit: int = 24) -> str:
     return s if len(s) <= limit else s[:limit] + "…"
 
 
+# ---------------------------------------------------------------- 合并区间与尺寸
+
+def _axis_map(x: int, at: int, count: int, delta: int) -> int | None:
+    """一个端点经过「在 at 处插入(+) 或删除(-) count 个」之后落在哪。
+
+    None 表示它本身落在被删掉的那一段里。
+    """
+    if delta > 0:                        # 插入：at 及其后整体后移
+        return x + count if x >= at else x
+    if x < at:                           # 删除：区段之前不动
+        return x
+    if x > at + count - 1:               # 区段之后整体前移
+        return x - count
+    return None
+
+
+def _shift_span(lo: int, hi: int, at: int, count: int, delta: int):
+    """一段区间的两个端点同时映射；None = 整段没了。"""
+    nlo, nhi = _axis_map(lo, at, count, delta), _axis_map(hi, at, count, delta)
+    if nlo is None and nhi is None:
+        return None
+    if nlo is None:                      # 上端被删 → 从挪进来的那一格开始
+        nlo = at
+    if nhi is None:                      # 下端被删 → 收到前一格
+        nhi = at - 1
+    return None if nhi < nlo else (nlo, nhi)
+
+
+def _shift_merges(ws, axis: str, at: int, count: int, delta: int) -> int:
+    """合并区间跟着插入/删除挪。返回因此消失的合并个数。
+
+    openpyxl 的 insert_rows / delete_rows / delete_cols **只挪值**：合并区间原样
+    留在原地。表现是「表头 A1:M1 还盖到 M，而数据只剩到 L」——交付表一打开就
+    看得见的那种坏，而断言全绿。行方向以前只补了公式，这块一直是空的。
+    """
+    boxes = [(r.min_row, r.min_col, r.max_row, r.max_col)
+             for r in ws.merged_cells.ranges]
+    if not boxes:
+        return 0
+    out, dropped = [], 0
+    for r1, c1, r2, c2 in boxes:
+        if axis == "row":
+            sp = _shift_span(r1, r2, at, count, delta)
+            if sp is None:
+                dropped += 1
+                continue
+            r1, r2 = sp
+        else:
+            sp = _shift_span(c1, c2, at, count, delta)
+            if sp is None:
+                dropped += 1
+                continue
+            c1, c2 = sp
+        if r1 == r2 and c1 == c2:        # 缩成单格的"合并"没有意义
+            dropped += 1
+            continue
+        out.append((r1, c1, r2, c2))
+    for rng in list(ws.merged_cells.ranges):
+        ws.merged_cells.ranges.remove(rng)
+    for r1, c1, r2, c2 in out:
+        ws.merge_cells(start_row=r1, start_column=c1, end_row=r2, end_column=c2)
+    return dropped
+
+
+def _shift_sizes(ws, axis: str, at: int, count: int, delta: int) -> int:
+    """行高 / 列宽跟着挪。openpyxl 同样不管，宽度会留在原来的字母上。
+
+    尺寸是"跟着内容走"的：删掉 K 列之后，L 列那 30 字符的宽度应该变成 K 列的，
+    而不是留在 L 上、让新的 L 列顶着 8.43 的默认值。返回丢掉的条数。
+    """
+    from openpyxl.utils import column_index_from_string, get_column_letter
+    holder = ws.row_dimensions if axis == "row" else ws.column_dimensions
+    saved = list(holder.items())
+    if not saved:
+        return 0
+    for k, _v in saved:
+        del holder[k]
+    dropped = 0
+    for k, v in saved:
+        idx = int(k) if axis == "row" else column_index_from_string(k)
+        n = _axis_map(idx, at, count, delta)
+        if n is None:
+            dropped += 1
+            continue
+        if axis == "row":
+            d = ws.row_dimensions[n]
+            d.height = v.height
+            d.hidden = v.hidden
+        else:
+            d = ws.column_dimensions[get_column_letter(n)]
+            d.width = v.width
+            d.hidden = v.hidden
+            d.bestFit = getattr(v, "bestFit", False)
+    return dropped
+
+
+def _formulas_touching_cols(wb, sheet: str, at: int, skip_row: int | None = None,
+                            skip_col: int | None = None) -> list[dict]:
+    """扫全簿，找出引用了 `sheet` 第 at 列及其右侧的公式。
+
+    删列不猜引用（见 Book.delete_cols 的说明），但必须让它可见：不然
+    `=SUM(K2:L2)` 在删掉 K 之后还指着 K2:L2，而数已经整体左移一格——
+    SUM 不报错，只是算的是旁边那两格。
+    """
+    from openpyxl.formula import Tokenizer
+    from openpyxl.utils import column_index_from_string, range_boundaries
+
+    hits: list[dict] = []
+    for other in wb.worksheets:
+        if (other.max_row or 1) * (other.max_column or 1) > 300_000:
+            continue                     # 超大表跳过：删列本来也不是它的场景
+        for row in other.iter_rows():
+            for cell in row:
+                v = cell.value
+                if not (isinstance(v, str) and v.startswith("=")):
+                    continue
+                if (skip_row is not None and other.title == sheet
+                        and cell.row == skip_row and cell.column == skip_col):
+                    continue             # 这一格本身就在被删的列里，会一起没
+                try:
+                    items = Tokenizer(v).items
+                except Exception:
+                    continue
+                for t in items:
+                    if t.type != "OPERAND" or t.subtype != "RANGE":
+                        continue
+                    addr = t.value
+                    if "!" in addr:
+                        ref_sheet, _, addr = addr.rpartition("!")
+                        if ref_sheet.strip("'").replace("''", "'") != sheet:
+                            continue
+                    elif other.title != sheet:
+                        continue
+                    if _WHOLE_ROW.match(addr):
+                        continue             # 整行引用跟删列无关
+                    if _WHOLE_COL.match(addr):
+                        c1 = c2 = column_index_from_string(addr.split(":")[0].strip("$"))
+                    else:
+                        try:
+                            _, c1, _, c2 = range_boundaries(addr.replace("$", ""))
+                        except ValueError:
+                            continue
+                    if max(c1, c2) >= at:
+                        hits.append({"sheet": other.title, "cell": cell.coordinate,
+                                     "ref": t.value, "formula": v})
+                        break
+    return hits
+
+
 # 只认"纯数值字面量"：整数、小数、科学计数法。前面加 v 是为了用 fullmatch 更清楚
 _NUM_RE = re.compile(r"-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 
@@ -1071,6 +1347,21 @@ def read_matrix(path: str | pathlib.Path, encoding: str | None = None,
             f"CSV 各行列数不一致（{sorted(set(widths))}），第 {bad} 行有 {widths[bad - 1]} 列、"
             f"其余行 {mode} 列——多半是多了一个或漏了一个分隔符，写进去会整行错位")
     return rows
+
+
+def _shape_of(values) -> tuple[int, int]:
+    """数据本身占几行几列。只服务于"单格 region 当起点"这一种情况。
+
+    `range="A1"` 配 125 行数据，人的意思是"从 A1 开始写"，不是"只许写一格"。
+    以前这里直接报「A1 只有 1 行，却给了 125 行数据」，调用方只能先数一遍 CSV
+    的行列、再拼出 `A1:J126` 重来——多一轮调用，而那一轮什么信息也没产生。
+
+    多格区域（`A1:B10` 给了 12 行）仍然严格报错：那是真的错位，不该被悄悄撑开。
+    """
+    if not isinstance(values, list) or not values:
+        return 1, 1
+    rows = [x if isinstance(x, list) else [x] for x in values]
+    return len(rows), max(len(r) for r in rows)
 
 
 def _normalize_values(values, nr: int, nc: int, region: str) -> list[list]:

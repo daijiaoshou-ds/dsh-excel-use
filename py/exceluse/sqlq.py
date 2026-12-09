@@ -275,6 +275,38 @@ def query(file: str | pathlib.Path, sheet: str, sql: str, header_row: int | None
         con.close()
 
 
+def _missing_hint(msg: str, cols_meta: list[dict]) -> str | None:
+    """把「no such column: 规格型号」认回真表头，直接把该写的样子贴出去。
+
+    真实底稿的表头带 `/`、空格、括号是常态（`规格型号/技术要求`）。SQL 里不加
+    双引号时，`/` 被当除法、空格被当断词——SQLite 报出来的只是前半截
+    「规格型号」，而它跟表里任何一列都不相等。调用方看到的是「没有这列」，
+    其实列就在那儿，只是名字得整个括起来。一次真实任务里这一步花了整轮。
+    """
+    if "no such column:" not in msg:
+        return None
+    tail = msg.split("no such column:", 1)[1].strip()
+    token = tail.strip("\"'`[] ")
+    if not token or len(token) > 40:
+        return None
+    names = [str(m.get("name")) for m in cols_meta]
+    picks = [n for n in names if n == token] or [
+        n for n in names if n != token and n.startswith(token)]
+    if not picks:
+        return None
+    shown = []
+    for n in picks[:3]:
+        col = next((m.get("col") for m in cols_meta if str(m.get("name")) == n), None)
+        quoted = '"' + n.replace('"', '""') + '"'
+        shown.append(f"{quoted}" + (f"（列 {col}）" if col else ""))
+    more = f" 等 {len(picks)} 个" if len(picks) > 3 else ""
+    col0 = next((m.get("col") for m in cols_meta if str(m.get("name")) == picks[0]), None)
+    esc = (f'不想碰引号就直接用 "_col_{col0}"' if col0
+           else '不想碰引号就用 "_col_<列字母>"')
+    return (f"没有叫「{token}」的列，表头里对得上的是 {'、'.join(shown)}{more}——"
+            "表头原文带 / 空格 括号时，SQL 里必须整体加双引号；" + esc)
+
+
 def _answer(con: sqlite3.Connection, meta: dict, stmt: str, limit: int,
             fpath: pathlib.Path, sheet: str) -> dict:
     """在（刚建好或缓存读回的）表上执行一条 SQL，拼返回。
@@ -295,8 +327,10 @@ def _answer(con: sqlite3.Connection, meta: dict, stmt: str, limit: int,
             listed = " | ".join(
                 f"{m['name']}({i})" for i, m in enumerate(cols_meta)
             )
+            hint = _missing_hint(msg, cols_meta)
             raise ValueError(
-                f"{msg}。表 t 的列（名(位置)）：{listed}"
+                ((hint + "\n") if hint else "")
+                + f"{msg}。表 t 的列（名(位置)）：{listed}"
                 "。列名是表头原文，含空格或 SQL 保留字（AS/ORDER/GROUP…）要加双引号；"
                 "没有表头的那几列叫「未命名7」这种"
             ) from None

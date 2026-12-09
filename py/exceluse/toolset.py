@@ -42,7 +42,7 @@ INSTRUCTIONS = """这套工具处理 Excel（.xlsx）。碰到 Excel 任务请�
 3. xl_read 取精确值（位置已知）或 xl_sql 扫全表（答案不在已知位置上）。
 4. xl_write 写入。底稿的合计/勾稽用 formula 保持活公式；批量数据先算干净再灌 values。
    明细区行数不够用 insert，它会连带把合计区间撑开。
-   要清掉示例行/空白模板行用 delete，别拿 openpyxl 去做——绕开就等于放弃合计区间和公式继承。
+   要清掉示例行/空白模板行用 delete，删列用 delete_col，别拿 openpyxl 去做——绕开就等于放弃合计区间和公式继承。
    要加「搬运说明」「核对」这类新表用 add_sheet，再接着写。
    给 recalc=true 可以写完顺手重算，out 也可以等于 file（原地写）——省掉改名与单独 recalc 两跳。
 5. xl_recalc → xl_check → xl_look 三步复核，缺一不可。
@@ -742,31 +742,50 @@ def _write(args: dict) -> list[dict]:
         spec.setdefault("widths", [])
 
     book = kit.Book(file, create=create)
-    if create:
-        # 新建出来带一张默认表。把它改名成 ops 里第一张表的表名，
-        # 免得成品里多一张空 "Sheet"——那是 openpyxl 的默认值，不是人的意图。
-        first = next((op.get("sheet") for op in spec.get("ops") or [] if op.get("sheet")), None)
-        if first and first not in book.wb.sheetnames:
-            book.wb.active.title = first
+    # create=true 时默认带着一张 openpyxl 造的 "Sheet"，那不是人的意图。原来这里是
+    # 把它的标题改成"第一个 op 的表名"——于是每张表都 add_sheet 那种最自然的写法
+    # （新建工作簿就是加表）会撞上"已存在，不重复新建"，两次都失败，最后退回 openpyxl
+    # 重建整本。现在改成：写操作碰到没有的表就地建，收尾时把没人用过的默认表删掉。
+    default_sheet = book.wb.active if create else None
+    born: set[str] = set()
     for op in spec.get("ops") or []:
+        if not op.get("sheet"):
+            raise ValueError(
+                "这个 op 没有 sheet：" + json.dumps(op, ensure_ascii=False)[:120]
+                + "。ops 里每一项都要指明写哪张表（add_sheet 也一样）")
+        name = op["sheet"]
+        if create and "add_sheet" not in op and name not in book.wb.sheetnames:
+            book.wb.create_sheet(name)
+            born.add(name)
         if "add_sheet" in op:
             # 用 in 而不是 get()：{"add_sheet": {}} 是 falsy，会被静默跳过
-            book.add_sheet(op["sheet"])
+            if name in born:
+                pass                       # 这一批里前面已经按同名建过了
+            else:
+                opt = op.get("add_sheet") or {}
+                book.add_sheet(name, index=opt.get("index"), after=opt.get("after"))
+                born.add(name)
         elif op.get("delete"):
             d = op["delete"]
             book.delete_rows(op["sheet"], int(d["at"]), int(d.get("count", 1)))
+        elif op.get("delete_col"):
+            d = op["delete_col"]
+            book.delete_cols(op["sheet"], d.get("at"), int(d.get("count", 1)))
         elif op.get("insert"):
             ins = op["insert"]
             book.insert_rows(op["sheet"], int(ins["at"]), int(ins.get("count", 1)),
                              template_row=ins.get("template_row"),
                              extend_totals=bool(ins.get("extend_totals", True)))
-        elif op.get("range"):
+        elif op.get("range") or op.get("values_file"):
             # range 配 value 是模型最容易顺手写出的一种（单格 range + value=常量）。
             # 原来这里只认 values，没给 values 就整个 op 静默不执行——不报错、
             # 也没进改动记录，只有"这块怎么还是空的"能发现。
             vals = op["values"] if "values" in op else (
                 op["value"] if "value" in op else None)
-            book.set_range(op["sheet"], op["range"], values=vals,
+            # range 可省略：values_file 里有多少行、多少列，就写到哪。默认从 A1 起，
+            # 单格 region（A1）同样按数据实际形状撑开——"从这里开始"和"只许这一格"
+            # 是两件事，前者才是几乎每次都想要的。
+            book.set_range(op["sheet"], op.get("range") or "A1", values=vals,
                            formula=op.get("formula"),
                            number_format=op.get("number_format"),
                            style_from=op.get("style_from"), source=op.get("source"),
@@ -796,6 +815,15 @@ def _write(args: dict) -> list[dict]:
     for w in spec.get("widths") or []:
         book.set_width(w["sheet"], w["col"], w["width"])
 
+    # 收尾：默认那张 "Sheet" 一整批都没人碰过，就是 openpyxl 的残渣，删掉。
+    # 留一张空表在交付件里，打开的人还得先想"这是干嘛的"。
+    if (default_sheet is not None and default_sheet.title in book.wb.sheetnames
+            and len(book.wb.sheetnames) > 1
+            and not any(op.get("sheet") == default_sheet.title
+                        for op in spec.get("ops") or [])):
+        book.wb.remove(default_sheet)
+        book.wb.active = 0
+
     # out == file 允许原地写，但要走临时名再换名：openpyxl 是边写边吐，
     # 半路失败会把原文件留成半截。审计场景里多一次 rename 比丢一次底稿便宜。
     same = pathlib.Path(out).resolve() == pathlib.Path(file).resolve()
@@ -819,6 +847,20 @@ def _write(args: dict) -> list[dict]:
     # 不开这个开关就是原来的行为（写完不算，公式只有文本没有值）。
     if args.get("recalc"):
         saved["recalc"] = kit.recalc(out)
+    # 单格 range 被撑开的，把实际落点回给调用方：不然"写进去了吗、写到哪"还得再开一次文件看
+    grew = [{"sheet": e["sheet"], "to": e["expanded"]}
+            for e in book.log if e.get("expanded")]
+    if grew:
+        saved["range_expanded"] = grew
+    # 删列不调整引用，但"哪几处公式会被这件事影响"必须回到调用方手里——
+    # 只写进改动记录等于让它再开一次文件找。
+    dc = [{"sheet": e["sheet"], "cell": e.get("cell"),
+           "dropped": e.get("cells_dropped"), "samples": e.get("samples"),
+           "formula_stale_count": e.get("formula_stale_count"),
+           "formula_stale": (e.get("formula_stale") or [])[:10]}
+          for e in book.log if e.get("kind") == "delete_col"]
+    if dc:
+        saved["delete_col"] = dc
     return [_text(json.dumps(saved, ensure_ascii=False, indent=1))]
 
 
@@ -1079,11 +1121,15 @@ TOOLS: list[dict] = [
                        "拿 openpyxl 自己做就等于放弃这个，而它不报错。"
                        "跨表引用不动，会在 cross_sheet_stale 里点名。",
         "inputSchema": {"type": "object", "properties": {
-            "file": {"type": "string", "description": "源 xlsx（不改原件）"},
+            "file": {"type": "string",
+                     "description": "源 xlsx（不改原件）。要保留复杂版式（合并/多级表头/字体/列宽）"
+                                    "就别从零堆样式：拿模板当 file、成品当 out，只写值——"
+                                    "版式跟着模板走，比一件件重建稳"},
             "out": {"type": "string", "description": "输出路径；省略则 <原名>_edited.xlsx。"
                                                        "允许等于 file（原地写，走临时名再换名）"},
             "create": {"type": "boolean",
-                       "description": "file 不存在时新建。新建后 ops 里第一张表的表名成为首表名，其余用 add_sheet"},
+                       "description": "file 不存在时新建。新建后 ops 里每项写哪张就建哪张，"
+                                      "不需要先 add_sheet（要指定顺序才用）"},
             "changelog": {"type": "boolean", "description": "是否写 _改动记录 表和 _changes.json，默认 true；"
                                                             "对外交付给 false"},
             "recalc": {"type": "boolean",
@@ -1094,12 +1140,16 @@ TOOLS: list[dict] = [
             "ops_file": {"type": "string",
                          "description": "把 {\"ops\":[...],\"widths\":[...]} 放 JSON 文件里传路径。"
                                         "几百行载荷走不了 ops，给了它就不看 ops"},
-            "ops": {"type": "array", "description": "每项要么 cell+value，要么 range+formula/values", "items": {
+            "ops": {"type": "array", "description":
+                    "每项要么 cell+value，要么 range+values/values_file（range 可省略，默认 A1 起按数据撑开）",
+                    "items": {
                 "type": "object",
                 "properties": {
                     "sheet": {"type": "string"},
                     "cell": {"type": "string", "description": "单个格子，如 B3"},
-                    "range": {"type": "string", "description": "一整块，如 F5:F113"},
+                    "range": {"type": "string", "description":
+                              "一整块，如 F5:F113。配 values/values_file 时可以省略（默认 A1）；"
+                              "只给单格（A1）时按数据的实际行列自动撑开，多格区域仍严格校验"},
                     "insert": {"type": "object", "description":
                                "插行，上方紧贴的合计区间自动撑开。at=在这行之前插；count=几行；"
                                "template_row=从哪行继承样式与公式（须小于 at）",
@@ -1110,8 +1160,15 @@ TOOLS: list[dict] = [
                                    "extend_totals": {"type": "boolean", "description": "紧贴插入点上方的区间是否撑开，默认 true"}},
                                "required": ["at"], "additionalProperties": False},
                     "add_sheet": {"type": "object", "description":
-                                  "新增工作表，名字用 sheet；已存在会报错。同一批 ops 里接着写它",
-                                  "properties": {}, "additionalProperties": False},
+                                  "新增工作表，名字用 sheet；已存在会报错。同一批 ops 里接着写它。"
+                                  "要指定位置就给 {\"after\": \"明细\"} 或 {\"index\": 2}"
+                                  "（index 是第几张，1=最前），不给就追加在最后",
+                                  "properties": {
+                                      "after": {"type": "string",
+                                                "description": "插到这张表后面（按表名更稳）"},
+                                      "index": {"type": "integer",
+                                                "description": "插到第几张，1-based；与 after 二选一"}},
+                                  "additionalProperties": False},
                     "delete": {"type": "object", "description":
                                "删行，引用区间自动收回。at=从这行开始；count=几行。"
                                "整段落在被删行里的引用不动，会在 unresolvable 里点名",
@@ -1119,6 +1176,14 @@ TOOLS: list[dict] = [
                                    "at": {"type": "integer", "description": "从这一行开始删"},
                                    "count": {"type": "integer", "description": "删几行，默认 1"}},
                                "required": ["at"], "additionalProperties": False},
+                    "delete_col": {"type": "object", "description":
+                                   "删列（版面清理用）。at=列字母或列号，如 K 或 11；count=几列。"
+                                   "值/合并区间/列宽跟着左移；引用它的公式**不调整**，"
+                                   "在 formula_stale 里点名。删掉的内容会报出来",
+                                   "properties": {
+                                       "at": {"type": "string", "description": "列字母，如 K（也收数字 11）"},
+                                       "count": {"type": "integer", "description": "删几列，默认 1"}},
+                                   "required": ["at"], "additionalProperties": False},
                     "value": {"description": "cell 的值；以 = 开头即公式"},
                     "formula": {"type": "string", "description": "模板公式，写满 range，只写左上角那条"},
                     "values": {"description": "单值铺满 / 一行铺满 / 二维矩阵"},
