@@ -214,8 +214,14 @@ function loaderCatalog(spec) {
  */
 function makeLoaderTool(ctx, python, config, spec, loaded) {
   const description =
-    `Excel Use：按需加载 ${spec.tools.length} 个 xl_* 工具并返回完整用法。`
-    + '处理 .xlsx / Excel 任务时先调用本工具一次（无参数）；加载前这些工具不在工具列表里，不要直接调用它们。'
+    'Excel Use｜Excel 工作簿的 AI 工具包：读懂真实 .xlsx 表格并精确取数、汇总、修改、重算和校验。'
+    + '面对多工作表、合并单元格、多层表头、隐藏行列、公式、样式与批注，'
+    + '布局画成带坐标的图由你判断，值按坐标精确读取，不替你猜；'
+    + '写入保留活公式与合计区间，重算交给真 Excel，最后回读断言校验。'
+    + '\n用法：用户要查看、分析、编辑、核对或重算 Excel 文件时，这就是专用工具，'
+    + '先调用本工具（无参数）一次，不要一上来就自己写 openpyxl 猜结构。'
+    + `调用后加载全部 ${spec.tools.length} 个 xl_* 工具并返回完整用法；`
+    + '加载前它们不在工具列表里，不要直接调用。'
     + `加载后可用：${loaderCatalog(spec)}。`
   return {
     name: LOADER_NAME,

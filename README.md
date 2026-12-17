@@ -27,7 +27,8 @@ python build_dist.py          # 生成 dist/dsh
 plugin_manager  action=install_bundle  target=<仓库>/dist/dsh
 ```
 
-重启 DSH 后，会话里只常驻一个 `xl_load`（描述里带 11 个工具的一句话目录）。
+重启 DSH 后，会话里只常驻一个 `xl_load`（描述先用自然语言介绍插件能处理哪些 Excel
+任务，再带 11 个工具的一句话目录）。
 处理 Excel 时模型先调用 `xl_load`，11 个 `xl_*` 工具与完整用法才会加载进**本会话**；
 不处理 Excel 的会话不用每轮背着它们的规格和说明。MCP 前端仍是 11 个工具直接列出。
 
