@@ -58,9 +58,10 @@ INSTRUCTIONS = """这套工具处理 Excel（.xlsx）。碰到 Excel 任务请�
 - 看不出某列是什么口径时，先 xl_read(as="profile") 看列的形态（类型/空值率/区间/中位），别先猜。
 - 宽底稿的表头用 xl_read(as="headers") 一次摊成列号+路径+类型+样本，别自己写脚本 dump；
   表头行数自动探（含判定依据），别硬给；给多给少都会提示。
+- 想知道哪些格有底色/批注/合并/行高/数字格式，用 xl_read(as="styles")；别退回 openpyxl 只读脚本。
 - 互不依赖的调用放进同一条消息一次发出去：每个请求都要重发整个上下文，一步一调最贵。
-- 改既有工作簿一律走 xl_*；新建交付表用 xl_write(create=true)。本机若同时装了 office / office-xlsx 技能，别两套混用：openpyxl 存一次会丢掉透视表、表格对象和外部链接，office_recalculate 不是同一个引擎。别两套混用。
-- .xls / .xlsb 老格式先 xl_convert，读取链路只认 xlsx。
+- 改既有工作簿一律走 xl_*；新建交付表用 xl_write(create=true)。别和 office / office-xlsx 技能混用同一份文件：两边各自整本重写，后写的把前一次的结果冲掉。openpyxl 会丢的是宏（.xlsm）和切片器；透视表、图表都保留。
+- .xls/.xlsb 先 xl_convert；.xlsm 能读，带宏的要改也得先转（宏不带过去）。
 - 跨文件核对用 xl_check 的 equals_sum_of，由工具比，不要自己读两个数心算。
 - 多张表结构对不齐时先用 xl_align 看列路径差异，不要逐个打开猜。
 - 返回里 pivot_sources 非空 = 这张表是透视表的数据源，透视缓存不会跟着更新（显示旧快照，且不报错），要在交付说明里写明。
@@ -142,6 +143,13 @@ def _fmt_look(meta: dict, coords: bool = True) -> str:
              f"列 {cols.get('first')}-{cols.get('last')}"
              + (f"（横向第 {p.get('col_index')}/{p.get('col_count')} 页，翻列用 page_col）"
                 if (p.get("col_count") or 1) > 1 else "")]
+    if (p.get("col_count") or 1) > 1:
+        # 以前只写在"列 A-A（横向第 1/2 页）"那一行的括号里，模型略读就当成
+        # 整块 region 都画了——真实反馈：看 A1:B18 只拿到 A 列，以为表缺列。
+        lines.insert(1, f"⚠ 横向分页：你请求的 {meta.get('region_requested')} 被分成 "
+                        f"{p.get('col_count')} 页，本图只含列 {cols.get('first')}-{cols.get('last')}"
+                        f"（第 {p.get('col_index')}/{p.get('col_count')} 页）；"
+                        f"其余列用 page_col=1..{p.get('col_count')} 翻，不要当成表缺列。")
     if p.get("note"):
         lines.append(f"分页：{p['note']}")
     if meta.get("overlay"):
@@ -209,6 +217,93 @@ def _fmt_profile(r: dict) -> str:
     return head + "\n".join(lines)
 
 
+def _fmt_styles(r: dict) -> str:
+    """把样式概览摊成几行字：按属性分组，同属性格子压成范围。"""
+    lines = [f"样式 {r['sheet']}!{r['region']}（{r['rows']} 行 × {r['cols']} 列）。"
+             "只报事实：范围是同一属性格子压成的矩形，不代表业务含义。"]
+
+    def group(label: str, items: list[dict], fmtv=lambda v: v, none: str = "无") -> None:
+        if not items:
+            lines.append(f"{label}：{none}")
+            return
+        parts = []
+        for it in items:
+            rs = "、".join(it["ranges"][:5])
+            if len(it["ranges"]) > 5:
+                rs += f" 等（共 {it['cells']} 格）"
+            more = f"；另有 {it['more_ranges']} 段未列" if it.get("more_ranges") else ""
+            parts.append(f"{fmtv(it['value'])} {it['cells']} 格 → {rs}{more}")
+        lines.append(f"{label}：" + "；".join(parts))
+
+    group("填充", r.get("fills") or [], fmtv=lambda v: f"#{v}", none="无（只看实心填充，白色不算）")
+    group("加粗", r.get("bold") or [], fmtv=lambda v: "是")
+    group("字体色", r.get("font_colors") or [], fmtv=lambda v: f"#{v}", none="无非默认色")
+    group("数字格式", r.get("number_formats") or [], none="全是 General")
+
+    merges = r.get("merges") or []
+    if merges:
+        more = f" …另有 {r['merges_more']} 处" if r.get("merges_more") else ""
+        lines.append(f"合并 {len(merges) + (r.get('merges_more') or 0)} 处："
+                     + "、".join(merges) + more)
+    else:
+        lines.append("合并：无")
+
+    def packed(d: dict, is_row: bool) -> str:
+        """连续且同值的行/列压成一段，如 73-80行=14.75、B-G=14.2727。"""
+        if not d:
+            return ""
+        from openpyxl.utils import column_index_from_string, get_column_letter
+        items = sorted(((int(k) if is_row else column_index_from_string(k), v)
+                        for k, v in d.items()))
+        out = []
+        s = prev = items[0][0]
+        val = items[0][1]
+        for idx, v in items[1:] + [(None, None)]:
+            if idx is not None and idx == prev + 1 and v == val:
+                prev = idx
+                continue
+            if is_row:
+                label = f"{s}行" if s == prev else f"{s}-{prev}行"
+            else:
+                label = get_column_letter(s) if s == prev else f"{get_column_letter(s)}-{get_column_letter(prev)}"
+            out.append(f"{label}={val:g}")
+            if idx is not None:
+                s = prev = idx
+                val = v
+        return "、".join(out)
+
+    rh = r.get("row_heights") or {}
+    rh_more = f" …另有 {r['row_heights_more']} 行" if r.get("row_heights_more") else ""
+    lines.append("自定义行高：" + (packed(rh, True) + rh_more if rh else
+                                  f"无（默认 {r.get('default_row_height'):g}）"))
+    cw = r.get("col_widths") or {}
+    cw_more = f" …另有 {r['col_widths_more']} 列" if r.get("col_widths_more") else ""
+    lines.append("列宽：" + (packed(cw, False) + cw_more if cw else
+                            f"无显式列宽（默认 {r.get('default_col_width'):g}）"))
+    if r.get("hidden_rows") or r.get("hidden_cols"):
+        hid = []
+        if r.get("hidden_rows"):
+            hid.append("行 " + ",".join(map(str, r["hidden_rows"])))
+        if r.get("hidden_cols"):
+            hid.append("列 " + ",".join(r["hidden_cols"]))
+        lines.append("隐藏：" + "；".join(hid))
+
+    comments = r.get("comments") or []
+    total = r.get("comments_total") or 0
+    if not comments:
+        lines.append("批注：无")
+    else:
+        lines.append(f"批注 {total} 条：")
+        for cm in comments:
+            body = str(cm.get("text") or "").replace("\r", "").replace("\n", " / ")
+            trunc = f"…（截断 {cm['text_truncated']} 字）" if cm.get("text_truncated") else ""
+            au = f" [{cm['author']}]" if cm.get("author") else ""
+            lines.append(f"  {cm['cell']}{au}：{body}{trunc}")
+        if r.get("comments_more"):
+            lines.append(f"  …另有 {r['comments_more']} 条未列（缩小 region 看）")
+    return "\n".join(lines)
+
+
 def _fmt_overview(meta: dict, sheet: str) -> str:
     """缩略图的说明。它不参与分页，所以只说"画了多少行、还剩多少"。"""
     pix = meta.get("pixels") or {}
@@ -255,8 +350,11 @@ def _fmt_sheets(r: dict) -> str:
             cc = s.get("content_cols")
             size_txt = (f"{s.get('cols')}列（实 {cc}）" if cc
                         else f"{s.get('cols')}列")
+            cr = s.get("content_rows")
+            rows_txt = (f"{s.get('rows')}行（实 {cr}）" if cr
+                        else f"{s.get('rows')}行")
             out.append(f"  {str(s.get('index')).rjust(2)}. {shown(s.get('name'))}"
-                       f"  {s.get('rows')}行×{size_txt}  {s.get('size')}{mark}  {s.get('region')}")
+                       f"  {rows_txt}×{size_txt}  {s.get('size')}{mark}  {s.get('region')}")
         clash: dict[str, list] = {}
         for s in b.get("sheets") or []:
             clash.setdefault(str(s.get("name")).strip(), []).append(s.get("index"))
@@ -321,6 +419,14 @@ def _fmt_sql(r: dict) -> str:
 
 def _fmt_check(result: dict) -> str:
     out = []
+    # 长得像错误值的文本顶在前面：它们不是 Excel 算错的，和 errors 混在一起
+    # 会让"200 处错误值"盖住真正算错的那几格。
+    texts = result.get("error_texts") or []
+    if texts:
+        sample = "、".join(f"{t['cell']} {t['value']}" for t in texts[:5])
+        more = "" if len(texts) <= 5 else f" 等 {len(texts)} 格"
+        out.append(f"注意：{sample}{more} 的内容是**文本**，不是 Excel 算错的错误值"
+                   "（多半是占位符）；真错误值在 errors 里")
     # 列宽溢出顶在最前面：它不影响 ok，只有单独读这个字段才知道
     # 「图上的 ### 是宽度问题，不是数据问题」
     w = result.get("width_overflow")
@@ -428,6 +534,17 @@ def _label(i: int, many: bool, t: dict) -> str:
     if not many:
         return ""
     return f"【{i}】{pathlib.Path(str(t.get('file', ''))).name} / {t.get('sheet', '')}"
+
+
+def _content_region(file: str, sheet: str) -> str:
+    """区域省略 = 整表，按真实内容量取，不按 <dimension>。
+
+    被格式撑宽的表（977×16366）按 dimension 会读回一万六千列空值。
+    """
+    from .sheetfast import FastBook, col_letter
+    with FastBook(file) as bk:
+        cr, cc = bk.sheet(sheet).content_extent()
+    return f"A1:{col_letter(max(1, cc))}{max(1, cr)}"
 
 
 def _fail_block(blocks: list[dict], fails: list[str], pre: str,
@@ -573,16 +690,25 @@ def _read(args: dict) -> list[dict]:
                 continue
             blocks.append(_text(f"{pre}\n{body}" if pre else body))
             continue
+        if (t.get("as") or "value") == "styles":
+            # 样式/批注/合并/行高/数字格式概览。以前模型只能退回 openpyxl 只读脚本
+            # 来问"哪些格有底色、哪列是百分比"——违反别两套混用，本可避免。
+            from . import styles as styles_mod
+            try:
+                body = _fmt_styles(styles_mod.summary(
+                    _abs(t["file"]), t["sheet"], t.get("region")))
+            except Exception as exc:
+                if not many:
+                    raise
+                _fail_block(blocks, fails, pre, exc)
+                continue
+            blocks.append(_text(f"{pre}\n{body}" if pre else body))
+            continue
         # region 省略 = 整表。原来直接抛「缺少参数 region」，而"整表"是
         # 最常见的意图，白浪费一步。
         region = t.get("region")
         if not region:
-            # 默认区域按真实内容量，不按 <dimension>：被格式撑宽的表（977×16366）
-            # 按 dimension 会读回一万六千列空值。
-            from .sheetfast import FastBook, col_letter
-            with FastBook(_abs(t["file"])) as bk:
-                cr, cc = bk.sheet(t["sheet"]).content_extent()
-            region = f"A1:{col_letter(max(1, cc))}{max(1, cr)}"
+            region = _content_region(_abs(t["file"]), t["sheet"])
         try:
             r = kit.read_region(_abs(t["file"]), t["sheet"], region,
                                 t.get("as") or "value", max_rows=t.get("max_rows") or 500)
@@ -740,6 +866,34 @@ def _convert(args: dict) -> list[dict]:
     return [_text("\n".join(lines))]
 
 
+def _rotate_backup(out: str, keep: int = 2) -> str | None:
+    """覆盖已有文件之前先留一份：<名>.bak1.xlsx，旧的往后挪，留 keep 份。
+
+    openpyxl 存一次会丢透视表、图表、外部链接，而 `_changes.json` 记的是值不是
+    结构——写坏了靠它回不去。一次 copyfile 比丢一份底稿便宜。
+    """
+    p = pathlib.Path(out)
+    if not p.exists() or not p.is_file():
+        return None                        # 新建没有"原件"，不用备份
+    stem, suffix = p.stem, p.suffix or ".xlsx"
+
+    def bak(i: int) -> pathlib.Path:
+        return p.with_name(f"{stem}.bak{i}{suffix}")
+
+    try:
+        import shutil
+        if bak(keep).exists():
+            bak(keep).unlink()
+        for i in range(keep - 1, 0, -1):
+            if bak(i).exists():
+                os.replace(bak(i), bak(i + 1))
+        shutil.copy2(p, bak(1))
+        return str(bak(1))
+    except OSError:
+        # 备份失败不该挡住这次写入，但也不能假装备份过——返回 None 让结果里没有 backup
+        return None
+
+
 def _write(args: dict) -> list[dict]:
     from . import kit
     file = _abs(args["file"])
@@ -750,6 +904,16 @@ def _write(args: dict) -> list[dict]:
         out = file                       # 新建时 file 就是产物，不再改后缀
     else:
         out = str(pathlib.Path(file).with_name(pathlib.Path(file).stem + "_edited.xlsx"))
+
+    # 存成 .xlsm 会把 VBA 剥掉（我们没开 keep_vba），产物是"按钮还在、宏没了"的
+    # 文件，要等谁点一下才发现。按**内容**判断而不是后缀：实测有 .xlsm 里根本没有
+    # vbaProject.bin，那种照写不误。真带宏的，要么先 xl_convert 转成 .xlsx，
+    # 要么用 Excel 改原文件。
+    if pathlib.Path(out).suffix.lower() in (".xlsm", ".xltm") and kit.has_vba(file):
+        raise ValueError(
+            f"这份工作簿带宏（vbaProject.bin），openpyxl 存回去会把宏剥掉，"
+            "产物是「按钮还在、宏没了」。两条路：先用 xl_convert 转成 .xlsx 再改，"
+            "或者直接用 Excel 打开改。")
 
     if args.get("ops_file"):
         op_path = pathlib.Path(_abs(args["ops_file"]))
@@ -823,7 +987,9 @@ def _write(args: dict) -> list[dict]:
                            fill=op.get("fill"), wrap=op.get("wrap"),
                            row_height=op.get("row_height"),
                            allow_array_break=bool(op.get("allow_array_break")),
-                           bold=op.get("bold"))
+                           bold=op.get("bold"),
+                           horizontal=op.get("horizontal"), vertical=op.get("vertical"),
+                           font_color=op.get("font_color"), border=op.get("border"))
         elif op.get("cell") or "value" in op:
             # "没给 value"和"给了 value=null"是两件事：前者只想改格式/抄样式，
             # 后者是要清空。op.get("value") 把两者都取成 None，于是"调格式"
@@ -833,7 +999,10 @@ def _write(args: dict) -> list[dict]:
                      number_format=op.get("number_format"),
                      style_from=op.get("style_from"), bold=op.get("bold"),
                      fill=op.get("fill"), wrap=op.get("wrap"),
-                     source=op.get("source"))
+                     source=op.get("source"),
+                     horizontal=op.get("horizontal"), vertical=op.get("vertical"),
+                     font_color=op.get("font_color"), border=op.get("border"),
+                     row_height=op.get("row_height"))
         elif not op.get("merge"):
             # 既没有 cell/range，也没有 insert/delete/add_sheet/merge：
             # 这个 op 什么都不会做。以前它会静默跳过，成品里少一块也没人知道。
@@ -842,6 +1011,19 @@ def _write(args: dict) -> list[dict]:
         if op.get("merge"):
             # 合并放在写完值之后：先写后合，左上角那个值才留得下来。
             book.merge(op["sheet"], op["merge"])
+            if op.get("row_height") is not None and not (
+                    op.get("range") or op.get("values_file") or op.get("cell") or "value" in op):
+                from openpyxl.utils import range_boundaries
+                _, mr1, _, mr2 = range_boundaries(op["merge"])
+                book.set_row_height(op["sheet"], mr1, mr2, op["row_height"])
+        # row_height 写在 add_sheet / insert / delete / delete_col 这类没有行目标的 op 上时，
+        # 以前是静默忽略：工具正常返回，打开却发现行高没落。一律报错，让它改写法。
+        if op.get("row_height") is not None and not (
+                op.get("range") or op.get("values_file") or op.get("cell")
+                or "value" in op or op.get("merge")):
+            raise ValueError(
+                "row_height 没有落到任何行：它要配 range / cell / merge "
+                "（例如 {\"sheet\": \"S\", \"range\": \"A5:T5\", \"row_height\": 24}）")
     for w in spec.get("widths") or []:
         book.set_width(w["sheet"], w["col"], w["width"])
 
@@ -856,6 +1038,9 @@ def _write(args: dict) -> list[dict]:
 
     # out == file 允许原地写，但要走临时名再换名：openpyxl 是边写边吐，
     # 半路失败会把原文件留成半截。审计场景里多一次 rename 比丢一次底稿便宜。
+    # 覆盖前再留一份 .bak：rename 只挡得住"写一半"，挡不住"写完了但写坏了"。
+    backup = (_rotate_backup(out)
+              if bool(args.get("changelog", True)) else None)
     same = pathlib.Path(out).resolve() == pathlib.Path(file).resolve()
     target = out + ".saving" if same else out
     # pivot_extend：把指向这些表的透视缓存数据源行范围一起撑开。默认不开——
@@ -864,15 +1049,25 @@ def _write(args: dict) -> list[dict]:
            if args.get("pivot_extend") else None)
     saved = book.save(target, pivot_extend=piv,
                       changelog=bool(args.get("changelog", True)))
+    if backup:
+        saved["backup"] = backup
+    if (pathlib.Path(out).suffix.lower() == ".xlsx"
+            and pathlib.Path(file).suffix.lower() in (".xlsm", ".xltm")
+            and kit.has_vba(file)):
+        saved["note"] = ("源文件带宏（vbaProject.bin）：这份 .xlsx 是有意另存的，"
+                         "不含宏。要连宏一起交付得用 Excel 改原文件。")
     if same:
         os.replace(target, out)
         side = pathlib.Path(target).with_name(pathlib.Path(target).stem + "_changes.json")
+        saved = {**saved, "output": out}
         if side.exists():                 # changelog=false 时它压根没被写出来
-            os.replace(side, pathlib.Path(out).with_name(
-                pathlib.Path(out).stem + "_changes.json"))
-        saved = {**saved, "output": out,
-                 "changelog": str(pathlib.Path(out).with_name(
-                     pathlib.Path(out).stem + "_changes.json"))}
+            moved = pathlib.Path(out).with_name(pathlib.Path(out).stem + "_changes.json")
+            os.replace(side, moved)
+            saved["changelog"] = str(moved)
+        else:
+            # 原来这里无条件写了一个"看起来还在"的路径，而文件根本没生成——
+            # 调用方照着路径去找只会扑空。没写就是 null。
+            saved["changelog"] = None
     # 写完顺手重算：一个循环从「write → 改名 → recalc → check」四步压成两步。
     # 不开这个开关就是原来的行为（写完不算，公式只有文本没有值）。
     if args.get("recalc"):
@@ -891,6 +1086,30 @@ def _write(args: dict) -> list[dict]:
           for e in book.log if e.get("kind") == "delete_col"]
     if dc:
         saved["delete_col"] = dc
+    # 结构 op 有三类后果：做了不报错，不做就错——
+    #   跨表引用没跟着动 / 引用整段落在被删行里 / 数组公式跨多格没克隆。
+    # 它们以前只写进 _changes.json，而模型不读侧文件，等于警告发给了一个不会去看
+    # 的地方（插行/删行的描述里明写着"会在 cross_sheet_stale 里点名"）。
+    xs, ur, au = [], [], []
+    for e in book.log:
+        if e.get("kind") not in ("insert_rows", "delete_rows"):
+            continue
+        bad = e.get("cross_sheet_stale") or []
+        if bad:
+            xs.append({"sheet": e["sheet"], "cell": e.get("cell"),
+                       "unsafe": e.get("cross_sheet_stale_total", len(bad)),
+                       "safe": e.get("cross_sheet_safe_total", 0),
+                       "samples": bad[:10]})
+        for u in e.get("unresolvable") or []:
+            ur.append({"sheet": e["sheet"], **u})
+        for p in e.get("arrays_uncloneable") or []:
+            au.append({"sheet": e["sheet"], "pair": p})
+    if xs:
+        saved["cross_sheet_stale"] = xs
+    if ur:
+        saved["unresolvable"] = ur
+    if au:
+        saved["arrays_uncloneable"] = au
     return [_text(json.dumps(saved, ensure_ascii=False, indent=1))]
 
 
@@ -970,6 +1189,39 @@ def _align(args: dict) -> list[dict]:
                                              with_paths=bool(args.get("paths")))))]
 
 
+def _fmt_pattern(r: dict) -> str:
+    """公式模式体检的报告。
+
+    只给证据，不下结论：多数派是**这一列自己的写法**，不是业务口径。
+    "这一格和邻居不一样"和"这一格算错了"是两件事，后者要人看。
+    """
+    sc = r["scanned"]
+    head = (f"公式模式体检 {r['sheet']}!{r['region']}：{sc['formulas']} 个公式格 / "
+            f"{sc['columns']} 列")
+    if not sc["formulas"]:
+        return head + "\n这个区域里没有公式格（区域要选到有公式的那几列）。"
+    noted = [c for c in r["columns"] if c.get("pattern")]
+    notes = []
+    if sc["array_skipped"]:
+        notes.append(f"{sc['array_skipped']} 格数组公式没参与比较（一格管一片）")
+    if sc["no_majority"]:
+        notes.append(f"{len(sc['no_majority'])} 列没有多数派（写法本来就不统一）："
+                     + "、".join(sc["no_majority"][:8]))
+    lines = [head, f"{len(noted)} 列有一致写法" + ("；" + "；".join(notes) if notes else "")]
+    if not r["anomalies"]:
+        lines.append("没有发现偏离同列多数派的格子。")
+        return "\n".join(lines)
+    lines.append(f"⚠ {r['anomalies_total']} 处偏离同列多数派：")
+    for a in r["anomalies"]:
+        lines.append(f"  {a['cell']:<7}{a['formula']:<26}同列 {round(a['confidence'] * 100)}% 像 "
+                     f"{a['like']} {a['like_formula']}")
+    if r["truncated"]:
+        lines.append(f"（还有 {r['anomalies_total'] - len(r['anomalies'])} 处没列出）")
+    lines.append("多数派只是这一列自己的写法，不是业务口径：它说明不了哪边对——"
+                 "值算出来还是个数字，Excel 也不会报错，所以这类损坏才要专门比一遍。")
+    return "\n".join(lines)
+
+
 def _formulas(args: dict) -> list[dict]:
     from . import kit
     items = _each(args)
@@ -979,13 +1231,24 @@ def _formulas(args: dict) -> list[dict]:
     for i, t in enumerate(items, 1):
         pre = _label(i, many, t)
         try:
-            m = kit.Book(_abs(t["file"])).formula_map(t["sheet"], t["region"])
+            if (t.get("mode") or "list") == "pattern":
+                from . import formulacheck
+                rep = formulacheck.check(
+                    kit.Book(_abs(t["file"])), t["sheet"],
+                    t.get("region") or _content_region(_abs(t["file"]), t["sheet"]))
+            else:
+                rep = None
+                m = kit.Book(_abs(t["file"])).formula_map(t["sheet"], t["region"])
         except Exception as exc:
             # 单个目标失败就是整体失败——别降级成一段文字，让调用方看见 isError。
             # 只有批量才做隔离：6 张表有一张名字写错，剩下 5 张仍然要看。
             if not many:
                 raise
             _fail_block(blocks, fails, pre, exc)
+            continue
+        if rep is not None:
+            body = _fmt_pattern(rep)
+            blocks.append(_text(f"{pre}\n{body}" if pre else body))
             continue
         out = {"sheet": t["sheet"], "region": t["region"], "cells": m}
         if not m:
@@ -1099,6 +1362,8 @@ TOOLS: list[dict] = [
         "name": "xl_read",
         "description": "读值或公式原文（精确通道）：看图负责拓扑，数字在这里才算数。"
                        "as=profile 换成读列的形态（非空率/不同值个数/全同/量级），判断列义时先用它。"
+                       "as=styles 看样式概览（填色/加粗/字体色/批注/合并/行高/列宽/数字格式）——"
+                       "批量知道哪些格有底色、哪些格有批注，不用退回 openpyxl 脚本。"
                        "一次最多 max_rows 行（默认 500），超了截断并给 next_region；要合计/分组用 xl_sql，别用它搬全表。"
                        "targets 可一次读多块。",
         "inputSchema": {"type": "object", "properties": {
@@ -1106,12 +1371,13 @@ TOOLS: list[dict] = [
             "sheet": {"type": "string"},
             "targets": TARGETS,
             "region": {"type": "string", "description": "A1 区域，如 A2:E5"},
-            "as": {"type": "string", "enum": ["value", "formula", "both", "profile", "headers"],
+            "as": {"type": "string", "enum": ["value", "formula", "both", "profile", "headers", "styles"],
                    "description": "value=值，formula=公式原文，both=两者，"
                                   "profile=不读值、只读每列的形态（非空率/几个不同值/全同/量级）——"
                                   "判断「这列装的是什么」时先用它，比逐格读省一个量级；"
                                   "headers=只摊列（列号+多层表头路径+类型+空率+2 个样本），"
-                                  "宽底稿两三层表头时用它，别自己写 dump 脚本"},
+                                  "宽底稿两三层表头时用它，别自己写 dump 脚本；"
+                                  "styles=样式/批注/合并/行高/列宽/数字格式概览（按属性压缩成范围）"},
             "header_rows": {"type": "integer",
                             "description": "as=headers 时表头占几行；省略或给 0 = 自动探测"
                                            "（标题行/单位行/分组行一起算进去）。"
@@ -1164,8 +1430,10 @@ TOOLS: list[dict] = [
             "create": {"type": "boolean",
                        "description": "file 不存在时新建。新建后 ops 里每项写哪张就建哪张，"
                                       "不需要先 add_sheet（要指定顺序才用）"},
-            "changelog": {"type": "boolean", "description": "是否写 _改动记录 表和 _changes.json，默认 true；"
-                                                            "对外交付给 false"},
+            "changelog": {"type": "boolean",
+                          "description": "是否写 _改动记录 表和 _changes.json，默认 true；"
+                                         "对外交付给 false。覆盖已有文件时还会先留 "
+                                         "<名>.bak1.xlsx（留 2 份），false 就不留"},
             "recalc": {"type": "boolean",
                        "description": "写完顺手用真 Excel 重算并落缓存值，省掉「write→改名→recalc」两跳"},
             "pivot_extend": {"type": "boolean",
@@ -1226,11 +1494,18 @@ TOOLS: list[dict] = [
                     "number_format": {"type": "string", "description": "如 #,##0.00"},
                     "fill": {"type": "string", "description": "底色，十六进制如 FFFF00（清示例行黄底靠它）"},
                     "bold": {"type": "boolean", "description": "加粗（交付表的表头行）"},
+                    "font_color": {"type": "string", "description": "字体颜色，十六进制如 C00000"},
+                    "horizontal": {"type": "string", "enum": ["left", "center", "right", "justify", "centerContinuous", "distributed"],
+                                    "description": "水平对齐"},
+                    "vertical": {"type": "string", "enum": ["top", "center", "bottom", "justify", "distributed"],
+                                  "description": "垂直对齐；多行说明/高行用 center 更易读"},
+                    "border": {"description": "边框：\"thin\"/\"medium\"/\"thick\"/\"double\"/\"dashed\"/\"dotted\" 等作用于四边，"
+                                               "\"none\" 清除；或 {\"style\":\"thin\",\"sides\":[\"bottom\"],\"color\":\"999999\"} 只画某几边"},
                     "merge": {"type": "string",
                               "description": "合并这块，如 A1:M1。只有左上角的值留得下来——"
                                              "区域内其它格有值会直接报错，不静默丢弃"},
                     "wrap": {"type": "boolean", "description": "自动换行（说明表的长文本要用）"},
-                    "row_height": {"type": "number", "description": "行高，作用于 range 覆盖的行"},
+                    "row_height": {"type": "number", "description": "行高，作用于本次 op 覆盖的行（range / cell / merge 都生效；写不进去会报错，不再静默忽略）"},
                     "style_from": {"type": "string", "description": "复制样式来源格，如 A2"},
                     "allow_array_break": {"type": "boolean",
                                           "description": "默认 false：range 里有跨格数组公式就报错"
@@ -1290,14 +1565,16 @@ TOOLS: list[dict] = [
     },
     {
         "name": "xl_convert",
-        "description": "把 .xls / .xlsb 老格式另存为 .xlsx。整条读取链路只认 xlsx，"
-                       ".xls 直接读会报「读不出 OOXML 包」。**只在遇到老格式时用**，普通 xlsx 不要调。"
-                       "走本机表格引擎（与 xl_recalc 同一后端），一本 2~5 秒；"
-                       "同名 .xlsx 已存在会跳过并返回 skipped，要重转给 force=true。"
-                       "**有损**：宏、图表、条件格式、部分自定义格式不保证保留——只当取值和看结构用。"
+        "description": "另存为 .xlsx。两种时候用：① .xls / .xlsb 老格式——整条读取链路只认"
+                       "OOXML，直接读会报「读不出 OOXML 包」；② .xlsm / .xltm 宏工作簿——"
+                       "读得了但改不得（openpyxl 存一次就把 VBA 剥了），要改就先转成 .xlsx。"
+                       "**普通 xlsx 不要调**。走本机表格引擎（与 xl_recalc 同一后端），"
+                       "一本 2~5 秒；同名 .xlsx 已存在会跳过并返回 skipped，要重转给 force=true。"
+                       "**有损**：宏不跟过去；部分自定义格式不保证保留——只当取值和看结构用。"
                        "转完返回表名清单，接着用 xl_sheets 或 xl_look。",
         "inputSchema": {"type": "object", "properties": {
-            "files": {"type": "array", "items": {"type": "string"}, "description": ".xls/.xlsb 路径，可多本"},
+            "files": {"type": "array", "items": {"type": "string"},
+                      "description": ".xls/.xlsb/.xlsm 路径，可多本"},
             "out_dir": {"type": "string", "description": "输出目录；省略落在源文件旁边"},
             "force": {"type": "boolean", "description": "同名 .xlsx 已存在是否重转"}},
             "required": ["files"], "additionalProperties": False},
@@ -1305,12 +1582,17 @@ TOOLS: list[dict] = [
     },
     {
         "name": "xl_formulas",
-        "description": "只列出区域内的公式格（地址 → 公式原文）。想确认某一列到底是不是活公式、"
-                       "援引范围有没有被插行改坏时用它，比 xl_read 的 both 模式更省。",
+        "description": "列出区域内公式格（地址 → 公式原文）。给 mode=pattern 换成体检：按列投票，"
+                       "挑出和同列多数派写法不一样的格子——整列 =B4-C4 里被拖成 =B4-C3 的那种，"
+                       "值照样是个数字、Excel 不报错、人也看不出来。只想确认某列是不是活公式、"
+                       "援引范围有没有被插行改坏，用默认的 list 就够，比 xl_read 的 both 模式省。",
         "inputSchema": {"type": "object", "properties": {
             "file": {"type": "string"}, "sheet": {"type": "string"},
             "targets": TARGETS,
-            "region": {"type": "string"}},
+            "region": {"type": "string",
+                       "description": "省略 = 按真实内容量取整表（体检时最常用，别手写了）"},
+            "mode": {"type": "string", "enum": ["list", "pattern"],
+                     "description": "list=列公式原文（默认）；pattern=公式模式体检"}},
             "required": [], "additionalProperties": False},
         "run": _formulas,
     },

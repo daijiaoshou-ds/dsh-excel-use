@@ -1,0 +1,68 @@
+<svg font-family="Microsoft YaHei, Segoe UI, sans-serif" viewBox="0 0 680 396" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+  <title>两个容器的接口映射</title>
+  <desc>科目余额表与明细表的列只有部分能对应，对应上的按语义连线，目标需要但源头没有的列才是判断所在。</desc>
+
+  <text x="40" y="44" font-size="12" fill="#5F5E5A">容器 A · 科目余额表</text>
+  <text x="440" y="44" font-size="12" fill="#5F5E5A">容器 B · 明细表</text>
+
+  <rect x="40" y="52" width="188" height="276" rx="12" fill="#ffffff" stroke="#D3D1C7" stroke-width="0.5"/>
+  <rect x="452" y="52" width="188" height="276" rx="12" fill="#ffffff" stroke="#D3D1C7" stroke-width="0.5"/>
+
+  <g>
+    <rect x="52" y="64" width="164" height="36" rx="8" fill="#F1EFE8" stroke="#B4B2A9" stroke-width="0.5"/>
+    <text x="134" y="82" font-size="13" fill="#888780" text-anchor="middle" dominant-baseline="central">科目编码</text>
+  </g>
+  <g>
+    <rect x="52" y="108" width="164" height="36" rx="8" fill="#F1EFE8" stroke="#B4B2A9" stroke-width="0.5"/>
+    <text x="134" y="126" font-size="13" fill="#888780" text-anchor="middle" dominant-baseline="central">科目名称</text>
+  </g>
+  <g>
+    <rect x="52" y="152" width="164" height="36" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="134" y="170" font-size="13" fill="#0C447C" text-anchor="middle" dominant-baseline="central">期初余额</text>
+  </g>
+  <g>
+    <rect x="52" y="196" width="164" height="36" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="134" y="214" font-size="13" fill="#0C447C" text-anchor="middle" dominant-baseline="central">本期借方</text>
+  </g>
+  <g>
+    <rect x="52" y="240" width="164" height="36" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="134" y="258" font-size="13" fill="#0C447C" text-anchor="middle" dominant-baseline="central">本期贷方</text>
+  </g>
+  <g>
+    <rect x="52" y="284" width="164" height="36" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="134" y="302" font-size="13" fill="#0C447C" text-anchor="middle" dominant-baseline="central">期末余额</text>
+  </g>
+
+  <g>
+    <rect x="464" y="64" width="164" height="36" rx="8" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.5" stroke-dasharray="4 4"/>
+    <text x="546" y="82" font-size="13" fill="#633806" text-anchor="middle" dominant-baseline="central">往来单位</text>
+  </g>
+  <g>
+    <rect x="464" y="108" width="164" height="36" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="546" y="126" font-size="13" fill="#0C447C" text-anchor="middle" dominant-baseline="central">期初余额</text>
+  </g>
+  <g>
+    <rect x="464" y="152" width="164" height="36" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="546" y="170" font-size="13" fill="#0C447C" text-anchor="middle" dominant-baseline="central">本期借方</text>
+  </g>
+  <g>
+    <rect x="464" y="196" width="164" height="36" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="546" y="214" font-size="13" fill="#0C447C" text-anchor="middle" dominant-baseline="central">本期贷方</text>
+  </g>
+  <g>
+    <rect x="464" y="240" width="164" height="36" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="546" y="258" font-size="13" fill="#0C447C" text-anchor="middle" dominant-baseline="central">期末余额</text>
+  </g>
+  <g>
+    <rect x="464" y="284" width="164" height="36" rx="8" fill="#FAEEDA" stroke="#854F0B" stroke-width="0.5" stroke-dasharray="4 4"/>
+    <text x="546" y="302" font-size="13" fill="#633806" text-anchor="middle" dominant-baseline="central">账龄（六档）</text>
+  </g>
+
+  <path d="M216 170 C300 170 372 126 464 126" fill="none" stroke="#0F6E56" stroke-width="1.5"/>
+  <path d="M216 214 C300 214 372 170 464 170" fill="none" stroke="#0F6E56" stroke-width="1.5"/>
+  <path d="M216 258 C300 258 372 214 464 214" fill="none" stroke="#0F6E56" stroke-width="1.5"/>
+  <path d="M216 302 C300 302 372 258 464 258" fill="none" stroke="#0F6E56" stroke-width="1.5"/>
+
+  <text x="340" y="356" font-size="12" fill="#0F6E56" text-anchor="middle">实线：按语义连线，不是按位置搬 —— 连上之后，搬运只是机械动作</text>
+  <text x="340" y="376" font-size="12" fill="#854F0B" text-anchor="middle">虚线：目标要、源头没有。「往来单位」「账龄」才是真正要判断的地方</text>
+</svg>

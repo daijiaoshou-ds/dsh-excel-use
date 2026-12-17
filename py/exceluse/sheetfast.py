@@ -427,6 +427,8 @@ _ROW = re.compile(rb"<row\b([^>]*?)(?:/>|>(.*?)</row>)", re.S)
 _ROW_TAG_ONLY = re.compile(rb"<row\b([^>]*?)/?>")
 # 只取 ref 里的列字母：`<c r="AR12"` 里的 AR
 _CELL_REF = re.compile(rb'<c\b[^>]*?\br="([A-Z]{1,3})\d+"')
+# 有值的格才会出现这三种标签（共享串/数字/公式都带 <v> 或 <f>，内联串带 <is>）。
+_VALUE_TOKEN = re.compile(rb"<(?:v|f|is)(?:[ >/])")
 _TAG_ATTR = re.compile(rb'([A-Za-z_][\w.:-]*)="([^"]*)"')
 _V = re.compile(rb"<v>(.*?)</v>", re.S)
 _INNER = re.compile(rb"<t\b[^>]*>(.*?)</t>", re.S)
@@ -484,6 +486,7 @@ class FastSheet:
         self._size: tuple[int, int] | None = None
         self._content: tuple[int, int] | None = None
         self._extent: tuple[int, int] | None = None
+        self._content_rows: tuple[int, int] | None = None
 
     def size_fast(self, head_bytes: int = 512 * 1024) -> tuple[int, int]:
         """只要 used range (max_row, max_col)，不物化任何单元格。
@@ -641,6 +644,34 @@ class FastSheet:
         data = self._data()
         self._content = self._observed(data[:HEAD_KEEP], data[-TAIL_KEEP:])
         return self._content
+
+    def content_rows(self) -> tuple[int, int]:
+        """真正有值的最后一行 + 有值的行数（只看 <v>/<f>/<is> 落在哪个 <row>）。
+
+        给被整列格式撑到 1,048,576 行的表用：`<row>` 标签有 100 万个，其中
+        99.98% 是只有样式、没有值的空行（实测「占比核对」209 行数据被撑成
+        1048576 行）。`content_extent()` 只按标签算，回答不了"实际到第几行"。
+
+        不解析单元格：从每个值标签往回找最近的 `<row>`，同一行的只计一次。
+        """
+        if self._content_rows is not None:
+            return self._content_rows
+        data = self._data()
+        rows: set[int] = set()
+        last_start = -1
+        for m in _VALUE_TOKEN.finditer(data):
+            pos = m.start()
+            start = data.rfind(b"<row", 0, pos)
+            if start < 0 or start == last_start:
+                continue
+            last_start = start
+            end = data.find(b">", start, min(len(data), start + 400))
+            head = data[start: end if end >= 0 else start + 400]
+            rm = re.search(rb'\br="(\d+)"', head)
+            if rm:
+                rows.add(int(rm.group(1)))
+        self._content_rows = (max(rows) if rows else 0, len(rows))
+        return self._content_rows
 
     @staticmethod
     def _observed(head: bytes, tail: bytes = b"") -> tuple[int, int]:

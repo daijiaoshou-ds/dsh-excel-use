@@ -264,7 +264,12 @@ def _dispatch(args) -> int:
                                encoding=op.get("encoding"),
                                fill=op.get("fill"), wrap=op.get("wrap"),
                                row_height=op.get("row_height"),
-                               allow_array_break=bool(op.get("allow_array_break")))
+                               allow_array_break=bool(op.get("allow_array_break")),
+                               bold=op.get("bold"),
+                               horizontal=op.get("horizontal"),
+                               vertical=op.get("vertical"),
+                               font_color=op.get("font_color"),
+                               border=op.get("border"))
             else:
                 # 与 toolset 同一条规矩：没给 value 是"只改格式"，给了 null 才是清空。
                 # 原来这里写 op.get("value")，调个格式顺手把数据抹了。
@@ -274,7 +279,12 @@ def _dispatch(args) -> int:
                          style_from=op.get("style_from"),
                          bold=op.get("bold"),
                          fill=op.get("fill"), wrap=op.get("wrap"),
-                         source=op.get("source"))
+                         source=op.get("source"),
+                         horizontal=op.get("horizontal"),
+                         vertical=op.get("vertical"),
+                         font_color=op.get("font_color"),
+                         border=op.get("border"),
+                         row_height=op.get("row_height"))
         for w in spec.get("widths") or []:
             book.set_width(w["sheet"], w["col"], w["width"])
         if args.out:

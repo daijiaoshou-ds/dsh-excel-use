@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import json
 import pathlib
 import re
@@ -25,7 +26,135 @@ _KEEP = object()
 
 from .numfmt import format_number
 
-ERROR_TOKENS = ("#N/A", "#REF!", "#VALUE!", "#DIV/0!", "#NAME?", "#NUM!", "#NULL!")
+# Excel 能写进格子的错误值，**只留这一份**。以前这里只有七种，而 Excel 365
+# 的动态数组（#SPILL! / #CALC!）、Python in Excel（#PYTHON!）、外部数据
+# （#GETTING_DATA）全都扫不到——体检报"没发现错误"，图上却是一片红。
+# 按长度倒序：将来要做前缀匹配时，短的那个不会先把长的抢走。
+ERROR_TOKENS = (
+    "#GETTING_DATA",
+    "#BLOCKED!", "#UNKNOWN!", "#CONNECT!", "#TIMEOUT!",
+    "#PYTHON!",
+    "#DIV/0!", "#VALUE!", "#SPILL!", "#FIELD!",
+    "#NAME?", "#NULL!", "#CALC!", "#BUSY!",
+    "#NUM!", "#REF!",
+    "#N/A",
+)
+
+
+def _has_formula(value) -> bool:
+    """这一格是不是公式格（普通公式和 CSE 数组公式都算）。"""
+    return (isinstance(value, str) and value.startswith("=")) or hasattr(value, "text")
+
+
+def has_vba(path) -> bool:
+    """这份工作簿里到底有没有宏（`vbaProject.bin`）。
+
+    按内容判断，不按后缀：实测一份叫 .xlsm 的审计 TB 里根本没有 vbaProject.bin——
+    扩展名是 macro-enabled，内容不是。按后缀拦会把这类文件无谓地挡在门外。
+    """
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            return any(n.lower().endswith("vbaproject.bin") for n in z.namelist())
+    except (OSError, zipfile.BadZipFile):
+        return False
+
+
+def _error_kind(cached, formula) -> str | None:
+    """缓存值是错误令牌时，分「真错误值」和「内容恰好长成这样的文本」。
+
+    在 xlsx 里两者从值视图看一模一样，判据只有一条：这一格有没有公式。
+    有公式 → Excel 算出来就是这个错误；没有 → 是人手打的四个字符（常用来占位）。
+    分不开的代价很具体：一份把 #N/A 当占位符的台账会被报成"几百处错误值"，
+    而真正算错的那几格混在里面，没人再看。
+    """
+    if not isinstance(cached, str) or cached not in ERROR_TOKENS:
+        return None
+    return "error" if _has_formula(formula) else "text"
+
+
+_H_ALIGN = {"general", "left", "center", "right", "fill", "justify",
+            "centerContinuous", "distributed"}
+_V_ALIGN = {"top", "center", "bottom", "justify", "distributed"}
+_BORDER_STYLES = {
+    "thin": "thin", "medium": "medium", "thick": "thick", "double": "double",
+    "dashed": "dashed", "dotted": "dotted", "hair": "hair",
+    "dashdot": "dashDot", "dashdotdot": "dashDotDot",
+    "mediumdashed": "mediumDashed", "mediumdashdot": "mediumDashDot",
+    "mediumdashdotdot": "mediumDashDotDot", "slantdashdot": "slantDashDot",
+}
+_BORDER_SIDES = ("left", "right", "top", "bottom")
+
+
+def _norm_color(value: str) -> str:
+    """6 位或 8 位十六进制 → openpyxl 的 RRGGBBAA/ARGB 串。"""
+    c = str(value).strip().lstrip("#")
+    if len(c) == 6:
+        c = "FF" + c
+    if len(c) != 8 or any(ch not in "0123456789abcdefABCDEF" for ch in c):
+        raise ValueError(f"颜色写法不对：{value!r}（要 FFFF00 这种 6 位或 8 位十六进制）")
+    return c.upper()
+
+
+def _make_border(spec):
+    """border 可以是 "thin"（四边）或 {"style":"thin","sides":["bottom"],"color":"000000"}。"""
+    from openpyxl.styles import Border, Side
+    if isinstance(spec, str):
+        raw = spec.strip()
+        if raw.lower() in ("", "none"):
+            return Border()
+        style = _BORDER_STYLES.get(raw.lower())
+        if not style:
+            raise ValueError(f"不认识的边框样式：{spec!r}；可选 {', '.join(sorted(_BORDER_STYLES))} 或 none")
+        return Border(**{s: Side(style=style) for s in _BORDER_SIDES})
+    if isinstance(spec, dict):
+        raw = str(spec.get("style") or "thin")
+        if raw.lower() in ("", "none"):
+            return Border()
+        style = _BORDER_STYLES.get(raw.lower())
+        if not style:
+            raise ValueError(f"不认识的边框样式：{raw!r}；可选 {', '.join(sorted(_BORDER_STYLES))} 或 none")
+        sides = spec.get("sides") or _BORDER_SIDES
+        if isinstance(sides, str):
+            sides = [sides]
+        color = _norm_color(spec.get("color") or "000000")
+        kw = {}
+        for s in sides:
+            if s not in _BORDER_SIDES:
+                raise ValueError(f"border.sides 只能是 {'/'.join(_BORDER_SIDES)}：{s!r}")
+            kw[s] = Side(style=style, color=color)
+        return Border(**kw)
+    raise ValueError("border 要给样式字符串（如 thin）或对象 {style, sides?, color?}")
+
+
+def _style_cell(cell, *, bold=None, fill=None, wrap=None, horizontal=None,
+                vertical=None, font_color=None, border=None) -> None:
+    """把一次写入里所有"外观"参数落到一个格上；两个入口共用，行为只留一份。"""
+    if fill is not None:
+        from openpyxl.styles import PatternFill
+        cell.fill = PatternFill("solid", fgColor=_norm_color(fill))
+    if wrap is not None or horizontal is not None or vertical is not None:
+        al = copy(cell.alignment)
+        if wrap is not None:
+            al.wrap_text = bool(wrap)
+        if horizontal is not None:
+            if horizontal not in _H_ALIGN:
+                raise ValueError(f"horizontal 只能是 {'/'.join(sorted(_H_ALIGN))}：{horizontal!r}")
+            al.horizontal = horizontal
+        if vertical is not None:
+            if vertical not in _V_ALIGN:
+                raise ValueError(f"vertical 只能是 {'/'.join(sorted(_V_ALIGN))}：{vertical!r}")
+            al.vertical = vertical
+        cell.alignment = al
+    if bold is not None or font_color is not None:
+        fnt = copy(cell.font)
+        if bold is not None:
+            fnt.bold = bool(bold)
+        if font_color is not None:
+            fnt.color = _norm_color(font_color)
+        cell.font = fnt
+    if border is not None:
+        cell.border = _make_border(border)
 
 
 class Book:
@@ -39,7 +168,11 @@ class Book:
             self.wb = Workbook()
             self._created = True
         else:
-            self.wb = load_workbook(self.path, data_only=False)   # 公式视图（可改、可存）
+            # 从内存读，不是从路径读：openpyxl 的读取器把 ZipFile 留在引用环里，
+            # 文件句柄要等 gc 才放。Windows 上原地写（out == file）最后那步
+            # os.replace 就会报 PermissionError——看着像权限问题，其实是自己
+            # 开着的句柄，而且 gc 恰好跑到时又能过，时灵时不灵。
+            self.wb = load_workbook(io.BytesIO(self.path.read_bytes()), data_only=False)
             self._created = False
         self._wv = None                                        # 值视图（只读，懒加载）
         self.log: list[dict] = []
@@ -54,7 +187,7 @@ class Book:
         """
         if self._wv is None:
             self._wv = self.wb if not self.path.exists() else \
-                load_workbook(self.path, data_only=True)
+                load_workbook(io.BytesIO(self.path.read_bytes()), data_only=True)
         return self._wv
 
     # ------------------------------------------------------------ read
@@ -78,7 +211,9 @@ class Book:
     def set(self, sheet: str, a1: str, value=_KEEP, number_format: str | None = None,
             style_from: str | None = None, bold: bool | None = None,
             fill: str | None = None, wrap: bool | None = None,
-            source: str | None = None) -> dict:
+            source: str | None = None,
+            horizontal: str | None = None, vertical: str | None = None,
+            font_color: str | None = None, border=None, row_height: float | None = None) -> dict:
         ws = self.wb[sheet]
         cell = ws[a1]
         before = _jsonable(cell.value)
@@ -92,16 +227,10 @@ class Book:
             cell.alignment = copy(src.alignment)
             cell.border = copy(src.border)
             cell.fill = copy(src.fill)
-        if bold is not None:
-            cell.font = copy(cell.font)
-            cell.font = cell.font.copy(bold=bold)
-        if fill is not None:
-            from openpyxl.styles import PatternFill
-            cell.fill = PatternFill("solid", fgColor=fill.lstrip("#"))
-        if wrap is not None:
-            al = copy(cell.alignment)
-            al.wrap_text = bool(wrap)
-            cell.alignment = al
+        _style_cell(cell, bold=bold, fill=fill, wrap=wrap, horizontal=horizontal,
+                    vertical=vertical, font_color=font_color, border=border)
+        if row_height is not None:
+            self.set_row_height(sheet, cell.row, cell.row, row_height)
         if isinstance(value, str) and value.startswith("="):
             cell.data_type = "f"
         self.log.append({"sheet": sheet, "cell": a1,
@@ -111,6 +240,12 @@ class Book:
                          else ("formula" if isinstance(value, str) and value.startswith("=") else "value"),
                          "source": source})
         return self.log[-1]
+
+    def set_row_height(self, sheet: str, r1: int, r2: int, height: float) -> None:
+        """设置一段行的行高。抽出来是为了让 cell / merge / range 三种写法走同一个口。"""
+        ws = self.wb[sheet]
+        for r in range(r1, r2 + 1):
+            ws.row_dimensions[r].height = height
 
     def set_width(self, sheet: str, col: str, width: float) -> dict:
         self.wb[sheet].column_dimensions[col].width = width
@@ -388,7 +523,10 @@ class Book:
                             if any(k in (m.get("before") or "").upper()
                                    for k in ("SUBTOTAL", "SUM("))][:20],
                  "unresolvable": lost_cells[:20],
-                 "cross_sheet_stale": risky[:20]}
+                 "cross_sheet_stale": risky[:20],
+                 # 与 insert_rows 对齐：有总数才能在投递层说清"几处里列了几处"
+                 "cross_sheet_stale_total": len(risky),
+                 "cross_sheet_safe_total": len(stale) - len(risky)}
         self.log.append(entry)
         return entry
 
@@ -511,7 +649,9 @@ class Book:
                   source: str | None = None, values_file: str | None = None,
                   encoding: str | None = None, fill: str | None = None,
                   wrap: bool | None = None, row_height: float | None = None,
-                  allow_array_break: bool = False, bold: bool | None = None) -> dict:
+                  allow_array_break: bool = False, bold: bool | None = None,
+                  horizontal: str | None = None, vertical: str | None = None,
+                  font_color: str | None = None, border=None) -> dict:
         """往一整块区域写：要么给一条公式（相对引用逐格平移），要么给算好的值矩阵。
 
         两种写法各有各的用途，别混：
@@ -604,21 +744,11 @@ class Book:
                 cell.alignment = copy(styled.alignment)
                 cell.border = copy(styled.border)
                 cell.fill = copy(styled.fill)
-            if fill is not None:
-                from openpyxl.styles import PatternFill
-                cell.fill = PatternFill("solid", fgColor=fill.lstrip("#"))
-            if wrap is not None:
-                al = copy(cell.alignment)
-                al.wrap_text = bool(wrap)
-                cell.alignment = al
-            if bold is not None:
-                fnt = copy(cell.font)
-                fnt.bold = bool(bold)
-                cell.font = fnt
+            _style_cell(cell, bold=bold, fill=fill, wrap=wrap, horizontal=horizontal,
+                        vertical=vertical, font_color=font_color, border=border)
 
         if row_height is not None:
-            for r in range(r1, r2 + 1):
-                ws.row_dimensions[r].height = row_height
+            self.set_row_height(sheet, r1, r2, row_height)
 
         rows_written = len({r for r, _, _ in targets})
         if formula is not None:
@@ -1404,7 +1534,7 @@ def check(path: str | pathlib.Path, expect: list[dict] | None = None,
     而且这个比较必须由工具做、每次都一样，不能靠模型临场读两个数再心算。
     """
     wb = load_workbook(path, data_only=True)
-    report = {"file": str(path), "assertions": [], "errors": [], "ok": True}
+    report = {"file": str(path), "assertions": [], "errors": [], "error_texts": [], "ok": True}
 
     for item in expect or []:
         sh = item.get("sheet") or sheet
@@ -1469,21 +1599,35 @@ def check(path: str | pathlib.Path, expect: list[dict] | None = None,
                 for c in range(c1, c2 + 1):
                     cell = wsf.cell(row=r, column=c)
                     sh2 = wb[sh].cell(row=r, column=c)
-                    if isinstance(sh2.value, str) and sh2.value in ERROR_TOKENS:
+                    kind = _error_kind(sh2.value, cell.value)
+                    if kind == "error":
                         report["errors"].append({"sheet": sh, "cell": cell.coordinate,
                                                  "value": sh2.value, "formula": cell.value})
                         report["ok"] = False
+                    elif kind == "text":
+                        report["error_texts"].append({"sheet": sh, "cell": cell.coordinate,
+                                                      "value": sh2.value})
 
     if region and sheet:
         ws = wb[sheet]
         c1, r1, c2, r2 = range_boundaries(region)
+        wf = None
         for r in range(r1, r2 + 1):
             for c in range(c1, c2 + 1):
                 v = ws.cell(row=r, column=c).value
-                if isinstance(v, str) and v in ERROR_TOKENS:
-                    report["errors"].append({"sheet": sheet,
-                                             "cell": ws.cell(row=r, column=c).coordinate, "value": v})
+                if not isinstance(v, str) or v not in ERROR_TOKENS:
+                    continue
+                if wf is None:
+                    # 只有真的扫到错误令牌才开公式视图：区分"算错的"和"手打的"
+                    # 必须知道这一格有没有公式，但大多数区域里一个错误都没有。
+                    wf = load_workbook(path, data_only=False)
+                coord = ws.cell(row=r, column=c).coordinate
+                if _error_kind(v, wf[sheet].cell(row=r, column=c).value) == "error":
+                    report["errors"].append({"sheet": sheet, "cell": coord, "value": v,
+                                             "formula": wf[sheet][coord].value})
                     report["ok"] = False
+                else:
+                    report["error_texts"].append({"sheet": sheet, "cell": coord, "value": v})
         of = _width_overflow(ws, c1, r1, c2, r2)
         # 0 个也要报。不报的话「扫过了、确实没问题」和「这段根本没跑」
         # 长得一模一样——第三轮那次就是当成"没检测到"又去看图，多花 4 轮。

@@ -1,0 +1,39 @@
+<svg font-family="Microsoft YaHei, Segoe UI, sans-serif" viewBox="0 0 680 252" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+  <title>一个固定动作应对无数种格式</title>
+  <desc>左侧是无数种格式各异的底稿，中间只有 look 这一个固定动作，右侧由 AI 看图后自行判断并写脚本处理。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <text x="40" y="56" font-size="11" fill="#854F0B">特殊：格式各不相同</text>
+  <text x="290" y="56" font-size="11" fill="#0F6E56" text-anchor="middle">普遍：只有这一个动作</text>
+  <text x="525" y="56" font-size="11" fill="#185FA5" text-anchor="middle">具体怎么处理，它自己定</text>
+
+  <rect x="40" y="76" width="120" height="34" fill="#ffffff" stroke="#B4B2A9" stroke-width="0.5"/>
+  <line x1="40" y1="84" x2="160" y2="84" stroke="#854F0B" stroke-width="2.5"/>
+  <line x1="40" y1="96" x2="160" y2="96" stroke="#E5E3DA" stroke-width="0.5"/>
+
+  <rect x="48" y="118" width="120" height="34" fill="#ffffff" stroke="#B4B2A9" stroke-width="0.5"/>
+  <line x1="48" y1="132" x2="168" y2="132" stroke="#854F0B" stroke-width="2.5"/>
+  <line x1="48" y1="142" x2="168" y2="142" stroke="#E5E3DA" stroke-width="0.5"/>
+
+  <rect x="40" y="160" width="120" height="34" fill="#ffffff" stroke="#B4B2A9" stroke-width="0.5"/>
+  <line x1="40" y1="176" x2="160" y2="176" stroke="#854F0B" stroke-width="2.5"/>
+
+  <path d="M172 118 H212" fill="none" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <rect x="220" y="88" width="140" height="62" rx="12" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+  <text x="290" y="112" font-size="14" fill="#04342C" text-anchor="middle" dominant-baseline="central">look</text>
+  <text x="290" y="132" font-size="11" fill="#0F6E56" text-anchor="middle" dominant-baseline="central">把这张表画成图</text>
+
+  <path d="M360 118 H402" fill="none" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <rect x="410" y="82" width="230" height="74" rx="12" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+  <text x="525" y="106" font-size="14" fill="#042C53" text-anchor="middle" dominant-baseline="central">AI 看着图，自己判断结构</text>
+  <text x="525" y="128" font-size="11" fill="#185FA5" text-anchor="middle" dominant-baseline="central">表头在哪、哪列是什么、怎么取数</text>
+  <text x="525" y="144" font-size="11" fill="#185FA5" text-anchor="middle" dominant-baseline="central">然后为这张表写一段脚本</text>
+
+  <text x="340" y="228" font-size="12" fill="#2C2C2A" text-anchor="middle">工具永远只有这一个动作；表有无数种长相。固定的一侧，才撑得住另一侧的无穷</text>
+</svg>

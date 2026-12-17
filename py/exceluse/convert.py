@@ -1,16 +1,19 @@
 # -*- coding: utf-8 -*-
-"""convert：把 .xls / .xlsb 另存为 .xlsx。
+"""convert：把老格式 / 宏工作簿另存为 .xlsx。
 
-为什么必须有这一层：整条读取链路（sheetfast、openpyxl）只认 OOXML。
-审计现场甩过来的老底稿还常常是 .xls，不转就一点都读不了——上一轮两个
-越南主体的文件就是 .xls，只能靠仓库外的脚本手工转一次。
+两种用途，一句话分得开：
+
+  .xls / .xlsb   **读不了**——整条读取链路只认 OOXML，不转就一点都看不见。
+  .xlsm / .xltm  **读得了，但改不得**——openpyxl 存一次就把 VBA 剥了。要改就先
+                 转成 .xlsx（宏不跟过去，这是转换的定义），再在转出来的表上动手。
 
 转换走本机表格引擎（和 recalc 同一个后端），不引入 xlrd 之类的第三方解析器：
 xls 是 BIFF 二进制格式，能读它的库和能读 OOXML 的库是两套完全不同的东西，
-为了偶尔一次转换去养一个解析器不划算。
+为了偶尔一次转换去养一个解析器不划算。走引擎而不是 openpyxl，是因为 SaveAs
+比 openpyxl 重写保真得多（切片器、形状这些它没建模的东西只有引擎存得下来）。
 
-**转换是有损的**：宏、图表、条件格式、部分自定义数字格式在 SaveAs 到 xlsx
-时不保证保留。这里只用它取单元格值和表头结构，别的不要指望。
+**转换是有损的**：宏、部分自定义数字格式在 SaveAs 到 xlsx 时不保证保留。
+这里只用它取单元格值和表头结构，别的不要指望。
 """
 from __future__ import annotations
 
@@ -19,7 +22,8 @@ import pathlib
 from . import com
 from .sheetfast import FastBook
 
-LEGACY = {".xls", ".xlsb", ".xltx", ".xltm", ".xlt"}
+# 老格式（读不了）+ 宏工作簿（改不得）。两类都要过一遍引擎才算拿到能改的表。
+LEGACY = {".xls", ".xlsb", ".xltx", ".xltm", ".xlt", ".xlsm"}
 
 _VBS = """
 On Error Resume Next
@@ -64,11 +68,11 @@ def to_xlsx(src: str | pathlib.Path, dst: str | pathlib.Path | None = None,
     if not src_p.exists():
         raise FileNotFoundError(f"文件不存在：{src_p}")
     if not needs_convert(src_p):
-        raise ValueError(f"{src_p.suffix} 不是老格式，不需要转换")
+        raise ValueError(f"{src_p.suffix} 不用转换：读取链路本来就能读")
     if not com.available():
         raise com.ComError(
-            "转换 .xls 需要本机装 Excel 或 WPS：这是 BIFF 二进制格式，"
-            "纯 Python 侧没有零依赖的读法")
+            "转换要本机装 Excel 或 WPS：.xls 是 BIFF 二进制，纯 Python 侧没有"
+            "零依赖的读法；.xlsm 也只有引擎才存得干净")
     dst_p = pathlib.Path(dst).resolve() if dst else src_p.with_suffix(".xlsx")
     if dst_p.exists() and not force:
         info = _describe(dst_p)
@@ -81,7 +85,12 @@ def to_xlsx(src: str | pathlib.Path, dst: str | pathlib.Path | None = None,
     if not dst_p.exists() or dst_p.stat().st_size == 0:
         raise com.ComError(f"引擎报告成功但没生成文件：{dst_p}")
     info = _describe(dst_p)
-    return {"source": str(src_p), "output": str(dst_p), "skipped": False, **info}
+    out = {"source": str(src_p), "output": str(dst_p), "skipped": False, **info}
+    from .kit import has_vba
+    if has_vba(src_p):
+        out["note"] = ("源文件带宏（vbaProject.bin），转换不把它带过去——"
+                       "要保留宏只能在 Excel 里改原文件。")
+    return out
 
 
 def _describe(p: pathlib.Path) -> dict:

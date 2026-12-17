@@ -25,6 +25,9 @@ BANDS = ((20, "tiny"), (200, "small"), (5000, "medium"), (10 ** 9, "large"))
 
 # 列数超过这个数才去量"真实内容到第几列"：量一次要整表解压，宽表白付这笔钱
 CONTENT_CHECK_COLS = 256
+# 行数超过这个数也问一句：真有一百万行数据，还是整列格式把 used range 撑满了。
+# 实测一份底稿的「占比核对」只有 209 行有值，却被整列格式撑成 1,048,576 行。
+ROWS_CHECK_AT = 100_000
 
 
 def _band(rows: int) -> str:
@@ -41,6 +44,7 @@ def _one(path: pathlib.Path, top: int) -> dict:
         with FastBook(path) as book:
             sheets = []
             phantom = []
+            phantom_rows = []
             for meta in book.sheets_meta():
                 sh = book.sheet(meta["name"])
                 rows, cols = sh.size_fast()
@@ -53,6 +57,18 @@ def _one(path: pathlib.Path, top: int) -> dict:
                     "size": _band(rows),
                     "region": f"A1:{col_letter(max(cols, 1))}{max(rows, 1)}",
                 }
+                if rows >= ROWS_CHECK_AT:
+                    try:
+                        last_r, n_rows = sh.content_rows()
+                    except Exception:                 # noqa: BLE001 - 量不出来就不报
+                        last_r = n_rows = 0
+                    if last_r and (last_r < rows or n_rows < rows // 2):
+                        item["content_rows"] = last_r
+                        item["non_empty_rows"] = n_rows
+                        # 规模分档按真实有值的行算，不然 209 行的表会被排成 large
+                        item["size"] = _band(last_r)
+                        item["region"] = f"A1:{col_letter(max(cols, 1))}{max(last_r, 1)}"
+                        phantom_rows.append((meta["name"], rows, last_r, n_rows))
                 # 列数异常宽时才量一次真实内容。不加这段，"977 行 × 16366 列"
                 # 会让调用方（包括 xl_read 的默认区域）按 1.6 万个空列去圈范围。
                 if cols > CONTENT_CHECK_COLS:
@@ -62,16 +78,20 @@ def _one(path: pathlib.Path, top: int) -> dict:
                         crows = ccols = 0
                     if ccols and ccols < cols:
                         item["content_cols"] = ccols
-                        item["content_rows"] = crows or rows
+                        item["content_rows"] = item.get("content_rows") or crows or rows
                         item["region"] = (f"A1:{col_letter(ccols)}"
                                           f"{max(crows or rows, 1)}")
+                        if "content_rows" in item:
+                            item["region"] = (f"A1:{col_letter(ccols)}"
+                                              f"{max(item['content_rows'], 1)}")
                         phantom.append((meta["name"], cols, ccols))
                 sheets.append(item)
     except Exception as exc:                      # noqa: BLE001 - 坏文件要如实报
         return {"file": str(path), "error": f"{type(exc).__name__}: {exc}"[:300]}
 
-    by_rows = sorted((s for s in sheets if s["rows"] > 0),
-                     key=lambda s: -s["rows"])[:top]
+    effective_rows = lambda s: s.get("content_rows") or s["rows"]
+    by_rows = sorted((s for s in sheets if effective_rows(s) > 0),
+                     key=lambda s: -effective_rows(s))[:top]
     hidden = [s["name"] for s in sheets if s["state"] != "visible"]
     out = {
         "file": str(path),
@@ -79,7 +99,8 @@ def _one(path: pathlib.Path, top: int) -> dict:
         "hidden": hidden,
         "sheets": sheets,
         # 只是"行数最多的几张"，不是"最像明细表的几张"——排序依据是事实
-        "by_rows": [{"name": s["name"], "rows": s["rows"], "cols": s["cols"]}
+        "by_rows": [{"name": s["name"], "rows": effective_rows(s), "cols": s["cols"],
+                     **({"used_range_rows": s["rows"]} if s.get("content_rows") else {})}
                     for s in by_rows],
     }
     if phantom:
@@ -90,6 +111,17 @@ def _one(path: pathlib.Path, top: int) -> dict:
             + "、".join(f"{n}: {c} 列" for n, c, _ in phantom[:3])
             + "）。content_cols 是真实内容的最右列；圈区域、估代价按 content_cols 算，"
               "不要按 cols。")
+    if phantom_rows:
+        out["phantom_rows"] = [
+            {"sheet": n, "rows": r, "content_rows": c, "non_empty_rows": k}
+            for n, r, c, k in phantom_rows]
+        note = (
+            "有工作表的 used range 被残留格式撑到行尾（"
+            + "、".join(f"{n}: {r} 行" for n, r, _, _ in phantom_rows[:3])
+            + "），实际有值的最后一行是 "
+            + "、".join(f"{n}: 第 {c} 行（{k} 行非空）" for n, _, c, k in phantom_rows[:3])
+            + "。content_rows 是实际范围；圈区域、估规模别按 rows（含样式空行）。")
+        out["phantom_note"] = (out["phantom_note"] + " " if out.get("phantom_note") else "") + note
     return out
 
 

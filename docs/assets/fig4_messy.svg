@@ -1,0 +1,68 @@
+<svg font-family="Microsoft YaHei, Segoe UI, sans-serif" viewBox="0 0 680 274" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+  <title>同一份数据的三种物理长相</title>
+  <desc>同一份应收明细，三家公司分别把表头放在第 2、3、4 行，表 1 还带合并单元格，表 3 的列顺序不同。</desc>
+
+  <g>
+    <rect x="40" y="60" width="180" height="126" fill="#ffffff" stroke="#B4B2A9" stroke-width="0.5"/>
+    <rect x="40" y="60" width="180" height="18" fill="#F1EFE8"/>
+    <text x="130" y="69" font-size="11" fill="#888780" text-anchor="middle" dominant-baseline="central">应收账款明细表</text>
+    <rect x="40" y="78" width="180" height="18" fill="#9FE1CB"/>
+    <text x="70" y="87" font-size="11" fill="#04342C" text-anchor="middle" dominant-baseline="central">期初余额</text>
+    <text x="130" y="87" font-size="11" fill="#04342C" text-anchor="middle" dominant-baseline="central">本期借方</text>
+    <text x="190" y="87" font-size="11" fill="#04342C" text-anchor="middle" dominant-baseline="central">期末余额</text>
+    <line x1="40" y1="96" x2="220" y2="96" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="40" y1="114" x2="220" y2="114" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="40" y1="132" x2="220" y2="132" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="40" y1="150" x2="220" y2="150" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="40" y1="168" x2="220" y2="168" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="100" y1="78" x2="100" y2="186" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="160" y1="78" x2="160" y2="186" stroke="#D3D1C7" stroke-width="0.5"/>
+    <text x="70" y="105" font-size="11" fill="#B4B2A9" text-anchor="middle" dominant-baseline="central">12,340</text>
+    <text x="130" y="123" font-size="11" fill="#B4B2A9" text-anchor="middle" dominant-baseline="central">8,000</text>
+    <text x="190" y="141" font-size="11" fill="#B4B2A9" text-anchor="middle" dominant-baseline="central">20,340</text>
+  </g>
+
+  <g>
+    <rect x="250" y="60" width="180" height="126" fill="#ffffff" stroke="#B4B2A9" stroke-width="0.5"/>
+    <text x="280" y="69" font-size="11" fill="#888780" dominant-baseline="central">单位：元</text>
+    <rect x="250" y="96" width="180" height="18" fill="#9FE1CB"/>
+    <text x="280" y="105" font-size="11" fill="#04342C" text-anchor="middle" dominant-baseline="central">期初余额</text>
+    <text x="340" y="105" font-size="11" fill="#04342C" text-anchor="middle" dominant-baseline="central">本期借方</text>
+    <text x="400" y="105" font-size="11" fill="#04342C" text-anchor="middle" dominant-baseline="central">期末余额</text>
+    <line x1="250" y1="78" x2="430" y2="78" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="250" y1="114" x2="430" y2="114" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="250" y1="132" x2="430" y2="132" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="250" y1="150" x2="430" y2="150" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="250" y1="168" x2="430" y2="168" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="310" y1="96" x2="310" y2="186" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="370" y1="96" x2="370" y2="186" stroke="#D3D1C7" stroke-width="0.5"/>
+    <text x="280" y="123" font-size="11" fill="#B4B2A9" text-anchor="middle" dominant-baseline="central">12,340</text>
+    <text x="340" y="141" font-size="11" fill="#B4B2A9" text-anchor="middle" dominant-baseline="central">8,000</text>
+    <text x="400" y="159" font-size="11" fill="#B4B2A9" text-anchor="middle" dominant-baseline="central">20,340</text>
+  </g>
+
+  <g>
+    <rect x="460" y="60" width="180" height="126" fill="#ffffff" stroke="#B4B2A9" stroke-width="0.5"/>
+    <rect x="460" y="114" width="180" height="18" fill="#9FE1CB"/>
+    <text x="490" y="123" font-size="11" fill="#04342C" text-anchor="middle" dominant-baseline="central">期末余额</text>
+    <text x="550" y="123" font-size="11" fill="#04342C" text-anchor="middle" dominant-baseline="central">期初余额</text>
+    <text x="610" y="123" font-size="11" fill="#04342C" text-anchor="middle" dominant-baseline="central">本期借方</text>
+    <line x1="460" y1="78" x2="640" y2="78" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="460" y1="96" x2="640" y2="96" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="460" y1="132" x2="640" y2="132" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="460" y1="150" x2="640" y2="150" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="460" y1="168" x2="640" y2="168" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="520" y1="114" x2="520" y2="186" stroke="#D3D1C7" stroke-width="0.5"/>
+    <line x1="580" y1="114" x2="580" y2="186" stroke="#D3D1C7" stroke-width="0.5"/>
+    <text x="490" y="141" font-size="11" fill="#B4B2A9" text-anchor="middle" dominant-baseline="central">20,340</text>
+    <text x="550" y="159" font-size="11" fill="#B4B2A9" text-anchor="middle" dominant-baseline="central">12,340</text>
+    <text x="610" y="177" font-size="11" fill="#B4B2A9" text-anchor="middle" dominant-baseline="central">8,000</text>
+  </g>
+
+  <text x="130" y="206" font-size="11" fill="#854F0B" text-anchor="middle">表头在第 2 行，还带合并单元格</text>
+  <text x="340" y="206" font-size="11" fill="#854F0B" text-anchor="middle">表头在第 3 行，前面多一行单位</text>
+  <text x="550" y="206" font-size="11" fill="#854F0B" text-anchor="middle">表头在第 4 行，列序也换了</text>
+
+  <text x="340" y="240" font-size="12" fill="#2C2C2A" text-anchor="middle">同一份应收明细，三家公司三种长相 —— 这就是「屎山容器」</text>
+  <text x="340" y="260" font-size="11" fill="#5F5E5A" text-anchor="middle">没有哪一行代码能同时吃下这三种情况，也没法把它们一一写死</text>
+</svg>

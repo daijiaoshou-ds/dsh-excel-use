@@ -1,0 +1,46 @@
+<svg font-family="Microsoft YaHei, Segoe UI, sans-serif" viewBox="0 0 680 320" width="100%" role="img" xmlns="http://www.w3.org/2000/svg">
+  <title>skill 覆盖离散点，场景是连续面</title>
+  <desc>每写一个 skill 只覆盖一个具体场景，而审计场景的数量无穷且没有清晰边界，大量区域仍然空白。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <pattern id="dotgrid" x="356" y="76" width="26" height="26" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="3" fill="#D3D1C7"/>
+    </pattern>
+  </defs>
+
+  <text x="40" y="44" font-size="12" fill="#5F5E5A">skill：一个场景写一份</text>
+
+  <g>
+    <rect x="40" y="64" width="200" height="40" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="140" y="84" font-size="14" fill="#0C447C" text-anchor="middle" dominant-baseline="central">管理费用明细表</text>
+  </g>
+  <g>
+    <rect x="40" y="112" width="200" height="40" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="140" y="132" font-size="14" fill="#0C447C" text-anchor="middle" dominant-baseline="central">固定资产明细表</text>
+  </g>
+  <g>
+    <rect x="40" y="160" width="200" height="40" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="140" y="180" font-size="14" fill="#0C447C" text-anchor="middle" dominant-baseline="central">费用月度分析</text>
+  </g>
+  <g>
+    <rect x="40" y="208" width="200" height="40" rx="8" fill="#E6F1FB" stroke="#185FA5" stroke-width="0.5"/>
+    <text x="140" y="228" font-size="14" fill="#0C447C" text-anchor="middle" dominant-baseline="central">科目借贷方分析</text>
+  </g>
+  <text x="140" y="272" font-size="13" fill="#888780" text-anchor="middle">…… 还有下一个</text>
+
+  <path d="M258 156 H330" fill="none" stroke="#5F5E5A" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <text x="340" y="44" font-size="12" fill="#5F5E5A">场景：所有可能出现的底稿</text>
+
+  <rect x="340" y="56" width="300" height="220" rx="20" fill="#F1EFE8" stroke="#B4B2A9" stroke-width="0.5"/>
+  <rect x="356" y="76" width="268" height="184" rx="12" fill="url(#dotgrid)"/>
+
+  <circle cx="400" cy="120" r="6" fill="#185FA5"/>
+  <circle cx="470" cy="170" r="6" fill="#185FA5"/>
+  <circle cx="545" cy="115" r="6" fill="#185FA5"/>
+  <circle cx="588" cy="222" r="6" fill="#185FA5"/>
+
+  <text x="340" y="300" font-size="12" fill="#854F0B">每写一个 skill，只点亮一个点；其余仍是空白，且看不见边界</text>
+</svg>
