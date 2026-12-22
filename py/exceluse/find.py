@@ -20,6 +20,7 @@ sheet，`xl_read` 要求先知道 region，两样都不知道时就只能写脚�
 """
 from __future__ import annotations
 
+import json
 import math
 import pathlib
 
@@ -27,11 +28,12 @@ from openpyxl.utils import get_column_letter
 
 from .sheetfast import FastBook
 
-MAX_SHEET_CELLS = 400_000       # 单表上限（行×列），超了不扫，进 skipped
+# 单表预算（按 20k 行块扫，最后一块整块读完，实际可略超）。400k 时一份实测的
+# 64,256 行×28 列序时账（1.80M 格）只在第 1 块 20,000 行里找，漏掉 69% 行。
+MAX_SHEET_CELLS = 2_000_000
 MAX_TOTAL_CELLS = 8_000_000     # 单次扫描总上限（约 38 秒）：没有索引，是线性扫
 MAX_QUERIES = 50                # 一次最多查多少个值
 _LABEL_MAX = 40
-_TOUCH = 0.5                    # 存命中上限 = max_hits × 这个倍数，防止爆内存
 
 
 def _num(v):
@@ -80,6 +82,18 @@ def find(files, value, sheet: str | None = None,
     queries = list(value) if isinstance(value, (list, tuple)) else [value]
     if not queries:
         raise ValueError("value 不能为空")
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            try:
+                decoded = json.loads(stripped)
+            except ValueError:
+                decoded = None
+            if isinstance(decoded, list):
+                raise ValueError(
+                    "value 收到的是一个 JSON 字符串，不是数组。批量查找请直接传数组，"
+                    '如 value=["F01", "F39"]，不要先序列化成字符串；'
+                    "若确实要找这段含方括号的原文，把它单独放进单元素数组 value=[原文]。")
     if len(queries) > MAX_QUERIES:
         raise ValueError(f"一次最多查 {MAX_QUERIES} 个值（给了 {len(queries)} 个），"
                          "分成几批，或把范围缩小到某几个 sheet")
@@ -90,8 +104,10 @@ def find(files, value, sheet: str | None = None,
     texts: list[tuple[int, str]] = []
     kinds: list[str] = []
     for i, q in enumerate(queries):
-        n = _num(q)
-        if n is not None:
+        # 按调用方给的 JSON 类型分流：数字走容差，字符串一律子串。不能拿 _num(q)
+        # 判类型——纯数字字符串会被转成数，字段里的账号/凭证号文本就整类漏掉。
+        if isinstance(q, (int, float)) and not isinstance(q, bool):
+            n = float(q)
             kinds.append("num")
             cents.setdefault(int(round(n * 100)), []).append((i, n))
         else:
@@ -101,7 +117,6 @@ def find(files, value, sheet: str | None = None,
     win = int(math.ceil(abs(tol) * 100)) + 1
 
     cap = max(1, int(max_hits))
-    store_cap = cap * _TOUCH
     hits: list[list[dict]] = [[] for _ in queries]
     overflow = [False] * len(queries)
     skipped: list[dict] = []
@@ -156,7 +171,7 @@ def find(files, value, sheet: str | None = None,
                                 continue
                             label = None                      # 同一格只算一次左侧标签
                             for idx, shown in matched:
-                                if len(hits[idx]) >= store_cap:
+                                if len(hits[idx]) >= cap:
                                     overflow[idx] = True
                                     continue
                                 if label is None:
@@ -174,8 +189,9 @@ def find(files, value, sheet: str | None = None,
                         if got >= MAX_SHEET_CELLS:
                             partial.append({
                                 "file": path.name, "sheet": name,
-                                "why": f"只扫到第 {_r2} 行（已扫 {got:,} 格，"
-                                       f"到单表上限 {MAX_SHEET_CELLS:,}），后面的行没扫"})
+                                 "why": f"只扫到第 {_r2} 行（已扫 {got:,} 格，"
+                                        f"单表预算 {MAX_SHEET_CELLS:,} 格；按行块读，"
+                                        "这一块读完已到预算），后面的行没扫"})
                             break
                     if stopped:
                         break

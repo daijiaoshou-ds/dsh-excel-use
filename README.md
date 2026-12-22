@@ -15,28 +15,50 @@
 
 ## 安装
 
+装已发布的 npm 版，在 DSH 会话里：
+
+```
+plugin_manager  action=install_bundle  target=dsh-excel-use
+```
+
+### 本地开发：直接链接仓库，不走 npm
+
+改仓库代码就想立刻测，不必每次发版。先克隆并在 DSH 里把包链接进来（`target` 给仓库的
+**绝对路径**）：
+
 ```bash
 git clone https://github.com/daijiaoshou-ds/dsh-excel-use.git
 cd dsh-excel-use
-python build_dist.py          # 生成 dist/dsh
 ```
 
-然后在 DSH 会话里：
-
-```
-plugin_manager  action=install_bundle  target=<仓库>/dist/dsh
+```text
+plugin_manager  action=install_bundle  target=<仓库绝对路径>
 ```
 
-重启 DSH 后，会话里只常驻一个 `xl_load`（描述先用自然语言介绍插件能处理哪些 Excel
-任务，再带 11 个工具的一句话目录）。
-处理 Excel 时模型先调用 `xl_load`，11 个 `xl_*` 工具与完整用法才会加载进**本会话**；
-不处理 Excel 的会话不用每轮背着它们的规格和说明。MCP 前端仍是 11 个工具直接列出。
+DSH 会把 profile 里的 `dsh-excel-use` 指成 `link:<仓库路径>`（`node_modules` 里是指向
+仓库的 junction）。若已装过同名 npm 版，先 `remove_bundle target=dsh-excel-use` 再链接；
+本地源和 npm 包只能启用一个，别让两个同名插件同时跑。
+
+日常开发节奏：
+
+- 改 `py/exceluse/*.py`：下次工具调用就生效（每次调用都起新的 Python 进程）；例外是
+  常驻的重算后台 `exceluse.exceld`，它会把旧代码留在内存里，涉及它的改动要
+  `from exceluse import bridge; bridge.stop()` 后再调 `xl_recalc` 才会拉起新进程。
+- 改 `index.js`：Node 不会自动重载已加载的模块，调用
+  `plugin_manager action=set_plugin target=include:dsh-excel-use enabled=true` 让插件重载，
+  或重启 DSH。
+- 日常测试不需要 `npm publish`、`npm pack` 或 `build_dist.py`；发版前仍要跑
+  `python tests/run_all.py`、`python build_dist.py --verify`，并用真正的 npm 包做一次安装冒烟。
+
+无论 npm 版、本地版还是 MCP 前端，默认都只常驻一个 `xl_load`（描述先用自然语言介绍插件
+能处理哪些 Excel 任务，再带 11 个工具的一句话目录）。处理 Excel 时模型先调用 `xl_load`，
+11 个 `xl_*` 工具与完整用法才会加载进**本会话**（MCP 通过 `notifications/tools/list_changed`
+刷新清单；不支持动态清单的客户端可在 env 设 `EXCELUSE_MCP_EAGER=1` 退回全量列出）；
+不处理 Excel 的会话不用每轮背着它们的规格和说明。
 
 依赖：Python 3.10+，`pip install openpyxl pillow`。
 `xl_recalc` / `xl_convert` 需要一个真实的表格引擎（`Excel.Application`，Windows 上
 Microsoft Excel 或 WPS 都行）；其余九个不碰 COM。
-
-> 还没发 npm。等发上去之后就是一行 `install_bundle target=dsh-excel-use`，不用克隆。
 
 ---
 
@@ -50,7 +72,7 @@ Microsoft Excel 或 WPS 都行）；其余九个不碰 COM。
 | `xl_sheets` | 盘点：有哪些表、多大、哪些隐藏 | **每次取数第一步**。真实工作簿常有 20~40 张表 |
 | `xl_look` | 把区域画成带标尺的图，`whole=true` 出缩略图 | 定拓扑：表头在哪、哪块合并、哪行小计 |
 | `xl_read` | 精确值 / 公式原文 / 列形态 / 表头列号 | 知道位置就读；不知道这列是什么就读 `as=profile` |
-| `xl_sql` | 读进内存 SQL 库，一条 `SELECT` 扫全表 | 汇总、去重、找不匹配——**别用 `xl_read` 搬全表** |
+| `xl_sql` | 一条 `SELECT` 扫全表：普通表走内存快路径；超大表自动流式读并建磁盘缓存 | 汇总、去重、找不匹配——**别用 `xl_read` 搬全表** |
 | `xl_formulas` | 只列公式格 | 确认某列是不是活公式、插行有没有改坏引用 |
 | `xl_find` | 找「这个数/这段字」落在哪几个格子 | 探针：不知道答案在哪张表时用。命中不等于对上 |
 | `xl_align` | 多容器对齐诊断：还原列路径再两两比对 | N 张表结构对不齐时，别逐个打开猜 |
@@ -139,8 +161,11 @@ py/exceluse/
   render.py           带标尺的图
   exceld.py           常驻 Excel 后端（重算/转换）
   find.py             xl_find
+mcp/
+  mcp_server.py      MCP 启动器：WorkBuddy / Claude Desktop / opencode 用
 docs/
   设计说明.md          每个决策的来由，以及刻意不做的事
+  MCP接入.md           MCP 配置、两边刻意差异、排障、A/B 怎么切
 examples/             两次真实任务的完整记录（有工具 vs 没工具）
 ```
 
@@ -158,8 +183,7 @@ examples/             两次真实任务的完整记录（有工具 vs 没工具
   所以有 `xl_check` 的列宽溢出检查、`xl_look` 的坐标对照。
 - **重算只走真引擎。** 自己实现公式求值等于再造一个 Excel，且会安静地算错。
   代价是需要 Excel/WPS，且大工作簿重算可能几十秒。
-- **不发布 MCP 版。** 代码在仓库里（同一套 `py/exceluse`，只换传输层），
-  但这次只发 DSH 插件。
+- **MCP 版不随 npm 发布。** 源码在 `mcp/mcp_server.py` + `py/exceluse/mcp.py`，与插件共用同一套工具层；本机 WorkBuddy 用 `dist/mcp`（`python build_dist.py --verify` 生成）。
 
 ---
 

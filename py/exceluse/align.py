@@ -155,6 +155,7 @@ def _pair(a: dict, b: dict) -> dict:
     order_b = [p["norm"] for p in b["paths"]]
 
     renamed = []
+    ambiguous_renames = []
     # 「疑似改名」只在**叶子名字变了**的时候才成立。原来拿整条路径算相似度，
     # 于是「期初审定金额账龄/1年以内」配上了「期末审定金额账龄/1年以内」
     # ——叶子一模一样、只是块不同，那是同名不同块，不是改名。
@@ -163,19 +164,32 @@ def _pair(a: dict, b: dict) -> dict:
         k_leaf = k.split("/")[-1]
         if k_leaf in collide:
             continue
-        best, score = None, 0.0
+        scored = []
         for m in only_b:
             m_leaf = m.split("/")[-1]
             if m_leaf == k_leaf or m_leaf in collide:
                 continue
             s = SequenceMatcher(None, k_leaf, m_leaf).ratio()
-            if s > score:
-                best, score = m, s
-        if best and score >= 0.6:
+            scored.append((s, m))
+        if not scored:
+            continue
+        score = max(s for s, _ in scored)
+        if score < 0.6:
+            continue
+        # 并列最高分不是一个可以随便挑第一名的理由。分类的一级/二级/三级改名后
+        # 与旧名常常等距相似；任选一个会把「疑似」说成一条错误的对应关系。
+        tied = [m for s, m in scored if abs(s - score) < 1e-9]
+        if len(tied) == 1:
+            best = tied[0]
             renamed.append({"a": a_map[k]["path"], "b": b_map[best]["path"],
                             "score": round(score, 2),
                             "a_samples": a_map[k]["samples"],
                             "b_samples": b_map[best]["samples"]})
+        else:
+            ambiguous_renames.append({
+                "a": a_map[k]["path"], "score": round(score, 2),
+                "candidates": sorted(b_map[m]["path"] for m in tied)[:4],
+            })
 
     return {
         "a": a["id"], "b": b["id"],
@@ -188,6 +202,7 @@ def _pair(a: dict, b: dict) -> dict:
         "only_b_total": len(only_b),
         "order_identical": order_a == order_b,
         "renamed": renamed[:8],
+        "ambiguous_renames": ambiguous_renames[:8],
     }
 
 
@@ -235,24 +250,27 @@ def _into(target: dict, others: list[dict]) -> list[dict]:
         exact = [f"{i}:{q['path']}" for i, q in pool if q["norm"] == p["norm"]]
         same_leaf = [f"{i}:{q['path']}" for i, q in pool
                      if q["norm"] != p["norm"] and q["norm"].split("/")[-1] == leaf]
-        best, score = None, 0.0
+        scored = []
         if not exact and not same_leaf:
             for i, q in pool:
                 s = SequenceMatcher(None, p["norm"], q["norm"]).ratio()
-                if s > score:
-                    best, score = f"{i}:{q['path']}", s
+                scored.append((s, f"{i}:{q['path']}"))
+        score, best = max(scored, default=(0.0, ""))
+        tied = [hit for s, hit in scored
+                if score >= 0.6 and abs(s - score) < 1e-9][:4]
         if exact:
             tier = "exact"
         elif same_leaf:
             tier = "leaf"
-        elif best and score >= 0.6:
+        elif tied:
             tier = "fuzzy"
         else:
             tier = "none"
         rows.append({
             "col": p["col"], "path": p["path"], "tier": tier,
             "exact": exact[:6], "same_leaf": same_leaf[:6],
-            "fuzzy": ([{"hit": best, "score": round(score, 2)}] if tier == "fuzzy" else []),
+            "fuzzy": ([{"hit": hit, "score": round(score, 2)} for hit in tied]
+                      if tier == "fuzzy" else []),
             # none 不代表"工具没找到"，而是"源侧真的没有这个口径"。它可能是
             # 需要现场算的新维度（主体/汇率），也可能是被压缩或拆开的档位
             # （源侧一列 3年以上 → 目标 3-4/4-5/5年以上）。这两种怎么处理是

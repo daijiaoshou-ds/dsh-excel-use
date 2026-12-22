@@ -27,7 +27,8 @@ from __future__ import annotations
 import json
 import sys
 
-from .toolset import CATALOG, SPECS, call, friendly, instructions_text
+from .toolset import (CATALOG, LOADER_SPEC, SPECS, call, friendly,
+                      instructions_text)
 
 
 def _utf8(stream) -> None:
@@ -80,8 +81,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if verb == "--tools":
         # instructions 由 toolset 统一拼（含相对路径基准），MCP 那边读同一份。
-        # catalog 只给 DSH 前端做按需加载的目录；MCP 的 tools/list 仍是完整规格。
-        _emit({"tools": SPECS, "instructions": instructions_text(), "catalog": CATALOG})
+        # loader 的门面也由 toolset 统一写：MCP 与 DSH 的加载器描述不能各写一份。
+        _emit({"tools": SPECS, "instructions": instructions_text(),
+               "catalog": CATALOG, "loader": LOADER_SPEC})
         return 0
 
     if verb != "call" or len(args) < 2:

@@ -235,8 +235,10 @@ def headers(file: str | pathlib.Path, sheet: str, region: str | None = None,
     一起进来）。给了具体行数也不盲信——表头下方紧跟的那行如果仍以文本为主，
     返回值里会有 warning，`_fmt_headers` 会把它印在最上面。
 
-    分母用的是**真实数据行数**，不是采样行数。第一版把 200 行的采样当分母，
-    调用方看到 199/200 会以为这表只有 200 行。
+    非空数、类型都按**数据区全量**统计，不是只看前 200 行。第一版把 200 行的
+    采样当分母；后来只改了分母，分子和类型仍来自采样，于是 20502 个非空年份
+    被印成 200/20507，前 200 行没值的列还会被印成「空列」。宽表分析首先问
+    「哪列缺值、缺多少」，这一步不能拿采样冒充全量。样本只取前两个非空值。
     """
     auto = isinstance(header_rows, str) and header_rows.strip().lower() == "auto"
     given = None if (auto or header_rows in (0, None, "")) else max(1, int(header_rows))
@@ -287,6 +289,23 @@ def headers(file: str | pathlib.Path, sheet: str, region: str | None = None,
     data_end = max(d1 - 1, min(r2, last_content))
     data_rows = max(0, data_end - d1 + 1)
     raw_rows = max(0, r2 - d1 + 1)
+    # 分块扫全数据区，只累计每列的计数/类型票数/前两个样本；不把整表留在内存。
+    full_nonempty = [0] * (c2 - c1 + 1)
+    full_numeric = [0] * (c2 - c1 + 1)
+    full_samples: list[list[str]] = [[] for _ in range(c2 - c1 + 1)]
+    if d1 <= data_end:
+        with FastBook(file) as fullbook:
+            fullsh = fullbook.sheet(sheet)
+            for _a, _b, chunk in fullsh.iter_cells(d1, data_end, chunk_rows=20000):
+                for (_rr, cc), cell in chunk.items():
+                    if not (c1 <= cc <= c2) or cell.raw in (None, ""):
+                        continue
+                    i = cc - c1
+                    full_nonempty[i] += 1
+                    if _num(cell.raw) is not None:
+                        full_numeric[i] += 1
+                    if len(full_samples[i]) < 2:
+                        full_samples[i].append(str(cell.raw)[:_SAMPLE_TEXT])
 
     warning = None
     if blind:
@@ -334,17 +353,16 @@ def headers(file: str | pathlib.Path, sheet: str, region: str | None = None,
                 continue                       # 标题块里的孤立数字（页次 3）不进路径
             if s and (not parts or parts[-1] != s):
                 parts.append(s)               # 合并单元格会重复报同一个上级表头
-        data = [at(r, c) for r in range(d1, d2 + 1)]
-        vals = [v for v in data if v is not None]
+        i = c - c1
+        ne = full_nonempty[i]
         item = {"col": col_letter(c), "path": " / ".join(parts) or None,
-                "non_empty": len(vals), "total": data_rows,
-                "sampled": data_rows > len(data)}
-        if not vals:
+                "non_empty": ne, "total": data_rows,
+                "sampled": data_rows > d2 - d1 + 1}
+        if not ne:
             item["kind"] = "empty"
         else:
-            nums = [f for f in (_num(v) for v in vals) if f is not None]
-            item["kind"] = "num" if len(nums) >= len(vals) * 0.8 else "text"
-            item["samples"] = [str(v)[:_SAMPLE_TEXT] for v in vals[:2]]
+            item["kind"] = "num" if full_numeric[i] >= ne * 0.8 else "text"
+            item["samples"] = full_samples[i]
         cols.append(item)
 
     return {"file": str(file), "sheet": sheet,

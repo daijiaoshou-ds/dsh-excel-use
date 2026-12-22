@@ -194,14 +194,6 @@ function makeTool(ctx, python, config, spec) {
   }
 }
 
-/** 加载器的一句式目录：把 11 个工具名 + 短说明拼进加载器 description（每轮唯一的常驻成本）。 */
-function loaderCatalog(spec) {
-  return spec.tools.map((t) => {
-    const brief = spec.catalog && spec.catalog[t.name]
-    return brief ? `${t.name} ${brief}` : t.name
-  }).join('；')
-}
-
 /**
  * 按需加载器（参考 dsh-mcp-client/tool-loading.ts 的 on-demand 模式）。
  *
@@ -213,16 +205,10 @@ function loaderCatalog(spec) {
  * - agent 销毁时其 scope 的注册随之回收；插件卸载时也会主动清掉。
  */
 function makeLoaderTool(ctx, python, config, spec, loaded) {
-  const description =
-    'Excel Use｜Excel 工作簿的 AI 工具包：读懂真实 .xlsx 表格并精确取数、汇总、修改、重算和校验。'
-    + '面对多工作表、合并单元格、多层表头、隐藏行列、公式、样式与批注，'
-    + '布局画成带坐标的图由你判断，值按坐标精确读取，不替你猜；'
-    + '写入保留活公式与合计区间，重算交给真 Excel，最后回读断言校验。'
-    + '\n用法：用户要查看、分析、编辑、核对或重算 Excel 文件时，这就是专用工具，'
-    + '先调用本工具（无参数）一次，不要一上来就自己写 openpyxl 猜结构。'
-    + `调用后加载全部 ${spec.tools.length} 个 xl_* 工具并返回完整用法；`
-    + '加载前它们不在工具列表里，不要直接调用。'
-    + `加载后可用：${loaderCatalog(spec)}。`
+  // 描述由 Python 的 toolset.LOADER_SPEC 统一给（MCP 也发同一份）：
+  // 门面、目录、加载协议只写一处，两个前端不可能各说各话。
+  const description = spec.loader?.description
+  if (!description) throw new Error('Excel Use：规格里缺 loader.description')
   return {
     name: LOADER_NAME,
     description,

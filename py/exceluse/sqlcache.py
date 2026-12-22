@@ -29,7 +29,7 @@ import sqlite3
 import tempfile
 import time
 
-VERSION = 1                       # 解析/类型推断规则一改就要 +1，让旧缓存自然失效
+VERSION = 2                       # 解析/类型推断规则一改就要 +1，让旧缓存自然失效
 DIR_NAME = "exceluse-sql"
 MAX_BYTES = 512 * 1024 * 1024     # 缓存目录上限：超了按 mtime 从旧到新删
 MIN_CELLS = 2_000                 # 小于这个规模的表不值得落盘

@@ -521,7 +521,11 @@ class FastSheet:
             if info.file_size > MAX_SHEET_XML:
                 raise ValueError(
                     f"工作表 XML 解压后 {info.file_size / 1e6:.0f} MB，超过快速读取上限"
-                    f"（{MAX_SHEET_XML // 1024 // 1024} MB）；请用 engine=com 或把 region 缩小")
+                    f"（{MAX_SHEET_XML // 1024 // 1024} MB）。快速路径会把整张 sheet 一次"
+                    "解压进内存，region 只限定解析范围，不能降低加载量；这条快读路径不处理"
+                    "超限整表。xl_sql 对超限工作表会自动改走流式回退（需随包 xl_stream），"
+                    "xl_read 可用值/公式读法流式取小区域；xl_look 的真 Excel 回退可用 "
+                    "engine=\"com\"。")
             self._blob = self.book.zf.read(self.member)
         return self._blob
 

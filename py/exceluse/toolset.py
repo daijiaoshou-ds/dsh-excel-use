@@ -28,7 +28,10 @@ import traceback
 # 做 harness 之间的对照时能把工具集裁成同一份（把名字从这个集合里去掉即可）。
 EXTRA_TOOLS = {"xl_align", "xl_formulas"}
 
-INSTRUCTIONS = """这套工具处理 Excel（.xlsx）。碰到 Excel 任务请先盘点、再看、再动手，
+INSTRUCTIONS = """Excel Use｜Excel 工作簿工具包（.xlsx）：读懂真实底稿并精确取数、汇总、修改、重算、校验。
+布局画成带坐标的图由你判断，值按坐标精确读取；写入保活公式与合计区间，重算交真 Excel。
+
+碰到 Excel 任务请先盘点、再看、再动手，
 不要一上来就写 openpyxl 脚本——那等于把「怎么读这张表」重新猜一遍。
 分工：结构发现、写入、校验用 xl_*；成百上千行的抽取/折算/汇总放本地脚本做，别用 xl_read 逐行搬。
 
@@ -42,9 +45,9 @@ INSTRUCTIONS = """这套工具处理 Excel（.xlsx）。碰到 Excel 任务请�
 3. xl_read 取精确值（位置已知）或 xl_sql 扫全表（答案不在已知位置上）。
 4. xl_write 写入。底稿的合计/勾稽用 formula 保持活公式；批量数据先算干净再灌 values。
    明细区行数不够用 insert，它会连带把合计区间撑开。
-   要清掉示例行/空白模板行用 delete，删列用 delete_col，别拿 openpyxl 去做——绕开就等于放弃合计区间和公式继承。
-   要加「搬运说明」「核对」这类新表用 add_sheet，再接着写。
-   给 recalc=true 可以写完顺手重算，out 也可以等于 file（原地写）——省掉改名与单独 recalc 两跳。
+   清示例行/模板行用 delete，删列用 delete_col——绕开等于放弃合计区间和公式继承。
+   新建表用 add_sheet。
+   recalc=true 写完顺手重算；out=file 可原地写。
 5. xl_recalc → xl_check → xl_look 三步复核，缺一不可。
    openpyxl 写完公式文件里没有结果，不重算就是开环；
    check 只读值，看不见「列宽不够显示成 ###」和对齐错乱，那些只有 look 看得见。
@@ -58,8 +61,8 @@ INSTRUCTIONS = """这套工具处理 Excel（.xlsx）。碰到 Excel 任务请�
 - 看不出某列是什么口径时，先 xl_read(as="profile") 看列的形态（类型/空值率/区间/中位），别先猜。
 - 宽底稿的表头用 xl_read(as="headers") 一次摊成列号+路径+类型+样本，别自己写脚本 dump；
   表头行数自动探（含判定依据），别硬给；给多给少都会提示。
-- 想知道哪些格有底色/批注/合并/行高/数字格式，用 xl_read(as="styles")；别退回 openpyxl 只读脚本。
-- 互不依赖的调用放进同一条消息一次发出去：每个请求都要重发整个上下文，一步一调最贵。
+- 看底色/批注/合并/行高/数字格式用 xl_read(as="styles")，别退回 openpyxl 只读脚本。
+- 互不依赖的调用放进同一条消息一次发；每个请求都重发上下文，一步一调最贵。
 - 改既有工作簿一律走 xl_*；新建交付表用 xl_write(create=true)。别和 office / office-xlsx 技能混用同一份文件：两边各自整本重写，后写的把前一次的结果冲掉。openpyxl 会丢的是宏（.xlsm）和切片器；透视表、图表都保留。
 - .xls/.xlsb 先 xl_convert；.xlsm 能读，带宏的要改也得先转（宏不带过去）。
 - 跨文件核对用 xl_check 的 equals_sum_of，由工具比，不要自己读两个数心算。
@@ -67,7 +70,7 @@ INSTRUCTIONS = """这套工具处理 Excel（.xlsx）。碰到 Excel 任务请�
 - 返回里 pivot_sources 非空 = 这张表是透视表的数据源，透视缓存不会跟着更新（显示旧快照，且不报错），要在交付说明里写明。
 """
 
-# DSH 插件按需加载时给模型看的目录（一句话一个工具）。MCP 仍直接给完整 SPECS。
+# 按需加载时给模型看的目录（一句话一个工具）。DSH 与 MCP 两个前端共用。
 # 完整用法在加载后才作为工具结果返回——这里只负责让模型知道"值不值得加载"。
 CATALOG = {
     "xl_sheets": "盘点工作簿：表清单、行列、隐藏、真实内容范围",
@@ -477,6 +480,10 @@ def _fmt_align(r: dict) -> str:
             out.append(f"    ! 叶子撞名「{x['leaf']}」：前者 {x['in_a']} 处、后者 {x['in_b']} 处")
         for x in p.get("renamed") or []:
             out.append(f"    ~ 疑似改名：{x['a']} → {x['b']}（相似度 {x['score']}）")
+        for x in p.get("ambiguous_renames") or []:
+            cand = " / ".join(x.get("candidates") or [])
+            out.append(f"    ? 可能改名但候选不唯一：{x['a']} → {cand}"
+                       f"（并列相似度 {x['score']}，须看值域）")
     paths = r.get("paths")
     if paths:
         # 全量列路径：这是 paths=true 唯一的意义所在。60 列 × 6 张表就是 360 行，
@@ -504,7 +511,13 @@ def _fmt_align(r: dict) -> str:
             elif row["tier"] == "leaf":
                 det = f" → 同叶子多处 {row['same_leaf'][:2]}，自己选口径"
             elif row["tier"] == "fuzzy":
-                det = f" → 疑似 {row['fuzzy'][0]['hit']}（{row['fuzzy'][0]['score']}）"
+                hits = row["fuzzy"]
+                if len(hits) == 1:
+                    det = f" → 疑似 {hits[0]['hit']}（{hits[0]['score']}）"
+                else:
+                    det = (" → 疑似候选不唯一："
+                           + " / ".join(x["hit"] for x in hits)
+                           + f"（并列 {hits[0]['score']}，须看值域）")
             out.append(f"  {row['col']:>3} {row['path']}  [{row['tier']}]{det}")
     return "\n".join(out)
 
@@ -650,8 +663,8 @@ def _fmt_headers(r: dict) -> str:
         samp = "、".join(c.get("samples") or [])
         lines.append(f"{c['col']} | {path} | {kind} | {c['non_empty']}/{c['total']} | {samp}")
     if r.get("sample_rows") and r.get("data_rows") and r["sample_rows"] < r["data_rows"]:
-        lines.append(f"（类型与样本只看了前 {r['sample_rows']} 行；非空的分母是全表 "
-                     f"{r['data_rows']} 行）")
+        lines.append(f"（非空数、类型按全表 {r['data_rows']} 行统计；"
+                     "样本只列前两个非空值）")
     return head + "\n".join(lines)
 
 
@@ -796,7 +809,7 @@ def _fmt_find(r: dict) -> str:
     n = r.get("query_count") or 1
     # 有表只扫了一部分时，"命中 0 处"不能再说成"根本不存在"——
     # 在核对里"没找到"是一个结论，而这个结论此刻不成立。
-    partly = bool(r.get("partial"))
+    partly = bool(r.get("partial") or r.get("skipped") or r.get("stopped"))
     lines = [f"扫了 {sc.get('files')} 个文件 / {sc.get('sheets')} 张表 / "
              f"{sc.get('cells', 0):,} 格" + (f"，{n} 个查询" if n > 1 else "")]
     for item in r.get("results") or []:
@@ -963,6 +976,12 @@ def _write(args: dict) -> list[dict]:
             raise ValueError(
                 "这个 op 没有 sheet：" + json.dumps(op, ensure_ascii=False)[:120]
                 + "。ops 里每一项都要指明写哪张表（add_sheet 也一样）")
+        if op.get("cell") and op.get("formula") is not None:
+            raise ValueError(
+                "formula 不能配 cell：这样写会被忽略，什么都没写。"
+                "单格公式请用 range（可只写这一格），如 "
+                '{"sheet": "S", "range": "B6", "formula": "=SUM(B3:B5)"}；'
+                '或把公式写进 value：{"sheet": "S", "cell": "B6", "value": "=SUM(B3:B5)"}。')
         name = op["sheet"]
         if create and "add_sheet" not in op and name not in book.wb.sheetnames:
             book.wb.create_sheet(name)
@@ -1247,14 +1266,14 @@ def _formulas(args: dict) -> list[dict]:
     for i, t in enumerate(items, 1):
         pre = _label(i, many, t)
         try:
+            region = t.get("region") or _content_region(_abs(t["file"]), t["sheet"])
             if (t.get("mode") or "list") == "pattern":
                 from . import formulacheck
                 rep = formulacheck.check(
-                    kit.Book(_abs(t["file"])), t["sheet"],
-                    t.get("region") or _content_region(_abs(t["file"]), t["sheet"]))
+                    kit.Book(_abs(t["file"])), t["sheet"], region)
             else:
                 rep = None
-                m = kit.Book(_abs(t["file"])).formula_map(t["sheet"], t["region"])
+                m = kit.Book(_abs(t["file"])).formula_map(t["sheet"], region)
         except Exception as exc:
             # 单个目标失败就是整体失败——别降级成一段文字，让调用方看见 isError。
             # 只有批量才做隔离：6 张表有一张名字写错，剩下 5 张仍然要看。
@@ -1266,11 +1285,11 @@ def _formulas(args: dict) -> list[dict]:
             body = _fmt_pattern(rep)
             blocks.append(_text(f"{pre}\n{body}" if pre else body))
             continue
-        out = {"sheet": t["sheet"], "region": t["region"], "cells": m}
+        out = {"sheet": t["sheet"], "region": region, "cells": m}
         if not m:
             # 空数组有两种含义，而它们要做的事完全不同：区域给错了，还是这一块
             # 本来就是常量？原来两者都是 `cells: []`，只能靠再读一次才知道。
-            n = kit.count_nonempty(_abs(t["file"]), t["sheet"], t["region"])
+            n = kit.count_nonempty(_abs(t["file"]), t["sheet"], region)
             out["non_empty"] = n
             out["note"] = ("区域里有 %d 个非空格，但没有一条公式——这里的数是常量" % n
                            if n else "区域整块是空的：区域或工作表可能给错了")
@@ -1411,18 +1430,27 @@ TOOLS: list[dict] = [
         "name": "xl_sql",
         "description": "把一段表格读进内存 SQL 库，一条 SELECT 扫全表——汇总、去重、查不匹配都不用写循环。"
                        "表名 t，列名是表头那行的文字（中文可直接用，含空格的加双引号），额外一列 _row=真实行号。"
+                       "列名不是 Excel 列字母：不能写 COUNT(A)/SELECT B；按列字母锁定时写 \"_col_A\"。"
                        "多块表头同名列会重（\"1年以内\" 出现两次），重名自动变 xxx_2；"
                        "要锁死到某一列就写 \"_col_AR\"（列字母），不看表头文字。只允许 SELECT/WITH。"
+                       "每次只把当前 sheet 建成表 t；targets 多张表是逐张执行，不能 FROM 另一张 sheet 名。"
                        "答案不在已知位置时用它；位置已知用 xl_read。5 万行约 3.5 秒只回几十行，而 xl_read 读全表是 60 万 token。"
-                       "读的是缓存值，公式没算过就是 NULL（SUM 会静默少算），先 xl_recalc。",
+                       "读的是缓存值，公式没算过就是 NULL（SUM 会静默少算），先 xl_recalc。"
+                       "小表走内存快路径；单张 sheet XML 解压后超过512MB时自动切流式回退："
+                       "首次按行读并建磁盘缓存较慢，随后复用。region 只限定查询范围，不会把超限表变回快路径；"
+                       "不需要也没有 engine 参数，COM 只是 xl_look 的回退。",
         "inputSchema": {"type": "object", "properties": {
             "file": {"type": "string"},
             "sheet": {"type": "string"},
             "targets": TARGETS,
             "query": {"type": "string",
-                      "description": "SELECT 语句，表名用 t。放顶层则所有目标共用一句；逐项给可各查各的"},
+                      "description": "SELECT 语句，表名只用 t。列名是表头原文；Excel 列字母不是 SQL 列名，"
+                                     "要按列定位写 \"_col_A\"。放顶层则所有目标各自执行这一句；逐项给可各查各的，"
+                                     "都不能在一条 SQL 里 join 多张 sheet"},
             "header_row": {"type": "integer", "description": "表头在第几行；省略取 region 起始行"},
-            "region": {"type": "string", "description": "限定范围，如 A4:F113；省略整表"},
+            "region": {"type": "string", "description": "限定范围，如 A4:F113；省略整表。"
+                                                        "它只限定查询范围；整表 XML 解压后 >512MB 时仍自动走流式回退，"
+                                                        "不会改回快速路径"},
             "limit": {"type": "integer", "description": "最多返回多少行，默认 200"}},
             "required": [], "additionalProperties": False},
         "run": _sql,
@@ -1459,12 +1487,14 @@ TOOLS: list[dict] = [
                          "description": "把 {\"ops\":[...],\"widths\":[...]} 放 JSON 文件里传路径。"
                                         "几百行载荷走不了 ops，给了它就不看 ops"},
             "ops": {"type": "array", "description":
-                    "每项要么 cell+value，要么 range+values/values_file（range 可省略，默认 A1 起按数据撑开）",
+                    "每项按目标选写法：cell+value（公式用 value='=SUM(...)'）；"
+                    "range+values/values_file/formula（range 可省略时仅配 values/values_file，默认 A1 起按数据撑开）",
                     "items": {
                 "type": "object",
                 "properties": {
                     "sheet": {"type": "string"},
-                    "cell": {"type": "string", "description": "单个格子，如 B3"},
+                    "cell": {"type": "string", "description":
+                             "单个格子，如 B3；配 value（公式用 value='=SUM(...)'）；不要配 formula/values"},
                     "range": {"type": "string", "description":
                               "一整块，如 F5:F113。配 values/values_file 时可以省略（默认 A1）；"
                               "只给单格（A1）时按数据的实际行列自动撑开，多格区域仍严格校验"},
@@ -1503,7 +1533,9 @@ TOOLS: list[dict] = [
                                        "count": {"type": "integer", "description": "删几列，默认 1"}},
                                    "required": ["at"], "additionalProperties": False},
                     "value": {"description": "cell 的值；以 = 开头即公式"},
-                    "formula": {"type": "string", "description": "模板公式，写满 range，只写左上角那条"},
+                    "formula": {"type": "string", "description":
+                                "模板公式，只配 range（可只写单格如 B6），写满 range，只写左上角那条；"
+                                "配 cell 会报错，单格请用 value='=SUM(...)'"},
                     "values": {"description": "单值铺满 / 一行铺满 / 二维矩阵"},
                     "values_file": {"type": "string", "description": ".csv/.tsv/.json 路径，与 values/formula 三选一"},
                     "encoding": {"type": "string", "description": "values_file 编码，默认 utf-8-sig；老系统给 gbk"},
@@ -1649,10 +1681,11 @@ TOOLS.append({
                    "命中几处、各自在哪本身就是证据。",
     "inputSchema": {"type": "object", "properties": {
         "files": FILES,
-        "value": {"description": "要找的值：数字按容差比，字符串按子串包含；给数组就是批量查找（最多 50 个）"},
+        "value": {"description": "要找的值：JSON 数字按容差比；字符串一律按子串包含（纯数字串也是文本，"
+                                   "要按数值查请直接传数字）；给数组就是批量查找（最多 50 个）"},
         "sheet": {"type": "string", "description": "只在这个表名的表里找（跨文件同名表也适用）"},
         "tolerance": {"type": "number", "description": "数值容差，默认 0.005（半分）"},
-        "max_hits": {"type": "integer", "description": "最多回多少处，默认 20"},
+        "max_hits": {"type": "integer", "description": "每个值最多回多少处，默认 20；更多命中会标已截断"},
     }, "required": ["files", "value"], "additionalProperties": False},
     "run": _find,
 })
@@ -1669,6 +1702,54 @@ if _DROP:
 # 客户端按顺序展示工具，模型也按顺序读。
 SPECS: list[dict] = [{k: t[k] for k in ("name", "description", "inputSchema")} for t in TOOLS]
 
+# ---------------------------------------------------------- 按需加载器（两个前端共用）
+
+LOADER_NAME = "xl_load"
+
+# 门面：先讲清"这是什么、什么时候用"，再给加载协议。两个前端读同一份，
+# 上一版只在 DSH 的 index.js 里拼这段，MCP 发出去的 instructions 缺了它。
+LOADER_ROLE = (
+    "Excel Use｜Excel 工作簿的 AI 工具包：读懂真实 .xlsx 表格并精确取数、汇总、修改、重算和校验。"
+    "面对多工作表、合并单元格、多层表头、隐藏行列、公式、样式与批注，"
+    "布局画成带坐标的图由你判断，值按坐标精确读取，不替你猜；"
+    "写入保留活公式与合计区间，重算交给真 Excel，最后回读断言校验。"
+    "\n用法：用户要查看、分析、编辑、核对或重算 Excel 文件时，这就是专用工具，"
+    "先调用本工具（无参数）一次，不要一上来就自己写 openpyxl 猜结构。"
+)
+
+
+def loader_description() -> str:
+    """常驻只有这一条时的完整描述：门面 + 目录。"""
+    catalog = "；".join(f"{name} {brief}" for name, brief in CATALOG.items())
+    return (LOADER_ROLE
+            + f"调用后加载全部 {len(SPECS)} 个 xl_* 工具并返回完整用法；"
+              "加载前它们不在工具列表里，不要直接调用。"
+              f"加载后可用：{catalog}。")
+
+
+LOADER_SPEC: dict = {
+    "name": LOADER_NAME,
+    "description": loader_description(),
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+}
+
+# 尚未加载时的短提示：只说清"这是什么、先调 xl_load"，完整用法等加载后再给。
+# 放在 MCP initialize.instructions 里——它每轮都在，不能和完整 INSTRUCTIONS 一样长。
+IDLE_INSTRUCTIONS = (
+    "Excel Use｜Excel 工作簿的 AI 工具包（.xlsx）：读懂真实底稿并精确取数、汇总、修改、重算和校验。"
+    "遇到查看、分析、编辑、核对或重算 Excel 文件的任务，先调用 xl_load（无参数）一次；"
+    f"它会加载 {len(SPECS)} 个 xl_* 工具并给出完整用法。"
+    "加载前不要直接调用其他 xl_*，也不要一上来写 openpyxl 猜结构。"
+)
+
+
+def _basis_note() -> str:
+    basis = _root()
+    if os.environ.get("EXCELUSE_ROOT"):
+        return f"相对路径基准：{basis}（EXCELUSE_ROOT）。"
+    return (f"相对路径基准：{basis}（进程 cwd，未必是你的会话目录）。"
+            f"拿不准就直接给绝对路径。")
+
 
 def instructions_text() -> str:
     """INSTRUCTIONS + 相对路径基准。两个前端都调它，别各拼一份。
@@ -1681,13 +1762,12 @@ def instructions_text() -> str:
     启动过），所以后半句对 MCP 尤其重要；但 DSH 也可能没配 fileRoot 而回退到
     进程 cwd，两边都该说清楚。
     """
-    basis = _root()
-    if os.environ.get("EXCELUSE_ROOT"):
-        note = f"相对路径基准：{basis}（EXCELUSE_ROOT）。"
-    else:
-        note = (f"相对路径基准：{basis}（进程 cwd，未必是你的会话目录）。"
-                f"拿不准就直接给绝对路径。")
-    return f"{INSTRUCTIONS}\n\n{note}"
+    return f"{INSTRUCTIONS}\n\n{_basis_note()}"
+
+
+def idle_instructions_text() -> str:
+    """未加载时的短提示（MCP initialize.instructions）。加载后由 tool 结果给完整版。"""
+    return f"{IDLE_INSTRUCTIONS}\n\n{_basis_note()}"
 
 
 def friendly(exc: BaseException) -> str:

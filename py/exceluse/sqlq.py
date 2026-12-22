@@ -23,7 +23,7 @@ import re
 import sqlite3
 
 from .sheetfast import FastBook, col_letter, split_ref
-from . import sqlcache
+from . import sheetfast, sqlcache
 
 # 表头行超过这个数还没找到文字，就认为这张表没有表头
 MAX_HEADER_SCAN = 20
@@ -47,6 +47,13 @@ def _to_number(v):
     s = v.strip()
     if s in _BLANK:
         return None
+    # 文本型编号不是金额。前导零（01157281）是编号的一部分；超过 15 位的
+    # 纯整数（报关单号、发票号码）转成 float 会静默改数，甚至把两个编号并成
+    # 一个。它们留在 TEXT 里，SQL 的 = / COUNT(DISTINCT) / 输出才能保真。
+    if re.fullmatch(r"[+-]?\d+", s):
+        digits = s.lstrip("+-")
+        if (len(digits) > 1 and digits.startswith("0")) or len(digits) > 15:
+            return None
     pct = s.endswith("%")
     if pct:
         s = s[:-1].strip()
@@ -115,6 +122,17 @@ def query(file: str | pathlib.Path, sheet: str, sql: str, header_row: int | None
         finally:
             con0.close()
         return out
+
+    # 普通表继续用 FastSheet；只有单张 sheet XML 解压后超过快读上限时才切流式回退。
+    # 先只查 zip 目录里的大小，不读整块 XML；超限路径把原样值流写进磁盘 SQLite，
+    # 不建整表 Cell / 内存库。用模块属性而非 import 常量，阈值可被测试/部署统一调整。
+    with FastBook(fpath) as probe:
+        psh = probe.sheet(sheet)
+        xml_size = probe.zf.getinfo(psh.member).file_size
+    if xml_size > sheetfast.MAX_SHEET_XML:
+        from . import streamq
+        return streamq.query(fpath, sheet, stmt, header_row, region, limit, key,
+                             chunk_rows, xml_size=xml_size)
 
     kept_rows = 0
     no_cache = 0
@@ -289,6 +307,16 @@ def _missing_hint(msg: str, cols_meta: list[dict]) -> str | None:
     token = tail.strip("\"'`[] ")
     if not token or len(token) > 40:
         return None
+    # 表格里写的是 A、AB 这种列字母；xl_read/xl_align 也按它报坐标。到了 SQL，
+    # 表 t 只有表头原文和 `_col_A` 这种逃生列名，**没有**裸 A。模型第一轮实测就
+    # 两次写下 COUNT(A)，旧报错只回一长串列名，没把它指回正确写法。
+    base = token.rsplit(".", 1)[-1].strip("\"'`[] ").upper()
+    if re.fullmatch(r"[A-Z]{1,3}", base) and any(
+            str(m.get("col") or "").upper() == base for m in cols_meta):
+        return (f"「{token}」里的 {base} 是 Excel 表格列字母，不是 SQL 列名。"
+                f"表 t 没有按位置命名的裸字母列；按列锁定时写 \"_col_{base}\""
+                f"（例如 COUNT(\"_col_{base}\") 或 t.\"_col_{base}\"），"
+                "或者用双引号写表头原文。只有 _row 是内置的真实行号列。")
     names = [str(m.get("name")) for m in cols_meta]
     picks = [n for n in names if n == token] or [
         n for n in names if n != token and n.startswith(token)]
@@ -335,7 +363,11 @@ def _answer(con: sqlite3.Connection, meta: dict, stmt: str, limit: int,
                 "没有表头的那几列叫「未命名7」这种"
             ) from None
         if "no such table" in msg:
-            raise ValueError(f"{msg}。表名固定为 t") from None
+            raise ValueError(
+                f"{msg}。每次 xl_sql 只把本次选的 sheet 建成表 t，没有别的 "
+                "sheet 名，也不是多表 join；跨表请分两次查询，再在调用方按 "
+                "业务键/值域对齐合并。"
+            ) from None
         raise
     fetched = cur.fetchmany(limit + 1)
     truncated = len(fetched) > limit
