@@ -1,6 +1,6 @@
 {
   "name": "dsh-excel-use",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Excel Use：把 xlsx 接成 DSH 的原生工具。工具点给你看（带标尺的图 + 坐标对照），结构由模型判断；看表自绘不开 Excel，重算走常驻的 Excel。",
   "type": "module",
   "main": "index.js",
@@ -12,6 +12,10 @@
     "cordis.patch.yml",
     "py/exceluse/*.py",
     "py/exceluse/bin/win-x64/xl_stream.exe",
+    "native/xl_stream/Cargo.toml",
+    "native/xl_stream/Cargo.lock",
+    "native/xl_stream/README.md",
+    "native/xl_stream/src/main.rs",
     "!py/exceluse/mcp.py",
     "README.md",
     "LICENSE"

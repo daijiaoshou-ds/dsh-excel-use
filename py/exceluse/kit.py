@@ -10,7 +10,10 @@ import csv
 import io
 import json
 import pathlib
+import posixpath
 import re
+import zipfile
+from contextlib import ExitStack, closing
 from copy import copy
 from datetime import datetime
 from unicodedata import east_asian_width
@@ -58,19 +61,6 @@ def has_vba(path) -> bool:
             return any(n.lower().endswith("vbaproject.bin") for n in z.namelist())
     except (OSError, zipfile.BadZipFile):
         return False
-
-
-def _error_kind(cached, formula) -> str | None:
-    """缓存值是错误令牌时，分「真错误值」和「内容恰好长成这样的文本」。
-
-    在 xlsx 里两者从值视图看一模一样，判据只有一条：这一格有没有公式。
-    有公式 → Excel 算出来就是这个错误；没有 → 是人手打的四个字符（常用来占位）。
-    分不开的代价很具体：一份把 #N/A 当占位符的台账会被报成"几百处错误值"，
-    而真正算错的那几格混在里面，没人再看。
-    """
-    if not isinstance(cached, str) or cached not in ERROR_TOKENS:
-        return None
-    return "error" if _has_formula(formula) else "text"
 
 
 _H_ALIGN = {"general", "left", "center", "right", "fill", "justify",
@@ -875,6 +865,76 @@ class Book:
 DEFAULT_MAX_ROWS = 500
 
 
+def _both_needs_full_workbook(path: str | pathlib.Path, sheet: str,
+                              region: tuple[int, int, int, int]) -> bool:
+    """只读模式不处理合并占位与超链接默认值，旧版本还会把累计时长当成日期。"""
+    from openpyxl.styles.numbers import BUILTIN_FORMATS, is_timedelta_format
+    from openpyxl.xml.constants import ARC_STYLE, ARC_WORKBOOK, ARC_WORKBOOK_RELS, REL_NS, SHEET_MAIN_NS
+    from openpyxl.xml.functions import fromstring
+
+    ns = "{" + SHEET_MAIN_NS + "}"
+    try:
+        archive = zipfile.ZipFile(path)
+    except zipfile.BadZipFile:
+        return True
+    with archive:
+        names = set(archive.namelist())
+        if ARC_WORKBOOK not in names or ARC_WORKBOOK_RELS not in names:
+            # 其它工作簿布局仍交给 openpyxl。
+            return True
+        workbook = fromstring(archive.read(ARC_WORKBOOK))
+        declaration = next((node for node in workbook.iter(ns + "sheet")
+                            if node.get("name") == sheet), None)
+        if declaration is None:
+            return True
+        rel_id = declaration.get(f"{{{REL_NS}}}id")
+        relationships = fromstring(archive.read(ARC_WORKBOOK_RELS))
+        target = next((rel.get("Target") for rel in relationships if rel.get("Id") == rel_id), None)
+        if not target:
+            return True
+        member = posixpath.normpath(posixpath.join("xl", target)).lstrip("/")
+        if member not in names:
+            return True
+        if ARC_STYLE in names:
+            root = fromstring(archive.read(ARC_STYLE))
+            formats = {int(n.get("numFmtId")): n.get("formatCode")
+                       for n in root.iter(ns + "numFmt")}
+            for xf in root.findall(f"{ns}cellXfs/{ns}xf"):
+                fmt_id = int(xf.get("numFmtId", "0"))
+                if is_timedelta_format(formats.get(fmt_id, BUILTIN_FORMATS.get(fmt_id))):
+                    return True
+        tags = re.compile(rb"<(?:[\w.-]+:)?(?:mergeCell|hyperlink)(?=[\s/>])")
+        refs = re.compile(rb"""\sref\s*=\s*(["'])([^"']+)\1""")
+        c1, r1, c2, r2 = region
+        # 合并区在 sheetData 之后，分块检查标记，不构造其余行的 Cell。
+        with archive.open(member) as stream:
+            chunk = stream.read(512 * 1024)
+            if b"\0" in chunk:
+                return True           # UTF-16/32 交给 openpyxl
+            while chunk:
+                for match in tags.finditer(chunk):
+                    end = chunk.find(b">", match.end())
+                    if end < 0:
+                        return True
+                    ref = refs.search(chunk, match.end(), end)
+                    if ref is None:
+                        return True
+                    address = ref.group(2).decode("ascii", errors="replace")
+                    try:
+                        left, top, right, bottom = range_boundaries(address)
+                    except ValueError:
+                        return True
+                    if None in (left, top, right, bottom):
+                        return True
+                    if left <= c2 and right >= c1 and top <= r2 and bottom >= r1:
+                        return True
+                following = stream.read(512 * 1024)
+                if not following:
+                    break
+                chunk = chunk[-128:] + following
+    return False
+
+
 def read_region(path: str | pathlib.Path, sheet: str, region: str,
                 as_: str = "value", max_rows: int = DEFAULT_MAX_ROWS) -> dict:
     """读一块区域，**默认封顶 500 行**。
@@ -883,9 +943,8 @@ def read_region(path: str | pathlib.Path, sheet: str, region: str,
     5 万行读成 JSON 是 60 万 token，模型给个 A1:J50000 就没了。截断不是说
     "只给你这么多"，而是给一个明确的 next_region，让它自己去翻。
 
-    为什么不用 Book：Book.__init__ 会 load_workbook 全量物化，5 万行要 3~4 秒，
-    读值还要再开一本（values_wb）。这里直接 read_only 流式，只解析到要的行。
-    代价是不支持随机访问单元格，所以 as_="both" 仍走全量那条路（低频、小区域）。
+    value/formula 直接用只读迭代。both 以相同的区域按行配对两个视图，
+    需要完整工作表语义时改用常规模式。
     """
     c1, r1, c2, r2 = range_boundaries(region)
     r1, c1 = max(r1, 1), max(c1, 1)
@@ -894,34 +953,35 @@ def read_region(path: str | pathlib.Path, sheet: str, region: str,
     last = min(r2, r1 + max_rows - 1)
 
     if as_ == "both":
-        wbf = load_workbook(path, data_only=False)
-        wbv = load_workbook(path, data_only=True)
-        try:
+        suffix = pathlib.Path(path).suffix.lower() if isinstance(path, (str, pathlib.PurePath)) else ""
+        supported_path = suffix in (".xlsx", ".xlsm", ".xltx", ".xltm")
+        read_only = supported_path and not _both_needs_full_workbook(path, sheet, (c1, r1, c2, last))
+        source = path
+        if supported_path and not read_only:
+            # 和 Book 一样，用内存副本隔离全量读法可能延迟释放的 Windows 句柄。
+            source = io.BytesIO(pathlib.Path(path).read_bytes())
+        bounds = dict(min_row=r1, max_row=last, min_col=c1, max_col=c2)
+        with closing(load_workbook(source, read_only=read_only, data_only=False)) as wbf, \
+             closing(load_workbook(source, read_only=read_only, data_only=True)) as wbv:
             wsf, wsv = wbf[sheet], wbv[sheet]
+            formulas = wsf.iter_rows(**bounds) if last >= r1 else iter(())
+            values = wsv.iter_rows(values_only=True, **bounds) if last >= r1 else iter(())
             rows = []
-            for r in range(r1, last + 1):
+            for formula_row, value_row in zip(formulas, values, strict=True):
                 row = []
-                for c in range(c1, c2 + 1):
-                    cf = wsf.cell(row=r, column=c)
+                for cf, cached in zip(formula_row, value_row, strict=True):
                     v = cf.value
-                    # 数组公式（CSE）不是 str：值是 ArrayFormula 对象，
-                    # 老代码只认 "=" 开头的字符串，于是 {"v":0,"f":null,"t":"f"}
-                    # ——和一个常量 0 完全分不开。第三轮里这条决定了整个做法：
-                    # 看不出 S4 是 =IF(L4>0,SUMPRODUCT(...)-L4,0)，就不知道
-                    # 第 2 行的 0.05/0.15/0.5 是坏账率而不是合计。
+                    # CSE 数组公式的原文和覆盖范围是 ArrayFormula 的属性。
                     if hasattr(v, "text") and hasattr(v, "ref"):
-                        row.append({"v": wsv.cell(row=r, column=c).value,
+                        row.append({"v": cached,
                                     "f": getattr(v, "text", None),
                                     "t": "array", "ref": getattr(v, "ref", None)})
                         continue
                     is_f = isinstance(v, str) and v.startswith("=")
-                    row.append({"v": wsv.cell(row=r, column=c).value,
-                                "f": v if is_f else None,
-                                "t": cf.data_type})
+                    row.append({"v": cached, "f": v if is_f else None, "t": cf.data_type})
                 rows.append(row)
-        finally:
-            wbf.close()
-            wbv.close()
+            while len(rows) < last - r1 + 1:
+                rows.append([{"v": None, "f": None, "t": "n"} for _ in range(c1, c2 + 1)])
     else:
         wb = load_workbook(path, read_only=True, data_only=(as_ == "value"))
         try:
@@ -1533,105 +1593,95 @@ def check(path: str | pathlib.Path, expect: list[dict] | None = None,
     第二种是搬运的验收条件：搬完要能证明"B 的合计 = A 里那些明细之和"，
     而且这个比较必须由工具做、每次都一样，不能靠模型临场读两个数再心算。
     """
-    wb = load_workbook(path, data_only=True)
     report = {"file": str(path), "assertions": [], "errors": [], "error_texts": [], "ok": True}
 
-    for item in expect or []:
-        sh = item.get("sheet") or sheet
-        ws = wb[sh]
-        cellref = item["cell"]
-        # 区域的聚合断言：cell 给 "A4:U1052" 就是"这块的和/条数/均值/极值"。
-        # 真实核对里一大半是这种形态（14 项校验有 5 项是"某区域之和 == 常数"），
-        # 只支持单格的话调用方只能先自己 SUM 一遍再断言，等于把工具该干的活搬回去。
-        if ":" in cellref:
-            c1, ra, c2, rb = range_boundaries(cellref)
-            vals = []
-            for r in range(ra, rb + 1):
-                for c in range(c1, c2 + 1):
-                    x = ws.cell(row=r, column=c).value
-                    if isinstance(x, (int, float)) and not isinstance(x, bool):
-                        vals.append(x)
-            agg = str(item.get("agg") or "sum").lower()
-            if agg == "count":
-                actual = len(vals)
-            elif agg == "avg":
-                actual = (sum(vals) / len(vals)) if vals else None
-            elif agg == "min":
-                actual = min(vals) if vals else None
-            elif agg == "max":
-                actual = max(vals) if vals else None
-            else:
-                agg, actual = "sum", sum(vals)
-            base = {"sheet": sh, "region": cellref, "agg": agg,
-                    "cells": len(vals)}
-        else:
-            actual = ws[cellref].value
-            base = {"sheet": sh, "cell": cellref}
+    with ExitStack() as books:
+        wb = books.enter_context(closing(load_workbook(path, data_only=True)))
+        wbf = None
 
-        src = item.get("equals_sum_of")
-        if src:
-            want, origin = _sum_over(src)
-            good = (_close(actual, want) if isinstance(actual, (int, float))
-                    and want is not None else False)
-            report["assertions"].append({**base, "expected_from": origin,
-                                         "expected": want, "actual": actual, "ok": good})
+        def scan_errors(ws, c1, r1, c2, r2):
+            nonlocal wbf
+            for r in range(r1, r2 + 1):
+                for c in range(c1, c2 + 1):
+                    value = ws.cell(row=r, column=c).value
+                    if not isinstance(value, str) or value not in ERROR_TOKENS:
+                        continue
+                    # 错误令牌和占位文本可能同值。遇到首个候选时打开公式视图，
+                    # 断言和区域扫描共用这一本。
+                    if wbf is None:
+                        wbf = books.enter_context(closing(load_workbook(path, data_only=False)))
+                    cell = wbf[ws.title].cell(row=r, column=c)
+                    entry = {"sheet": ws.title, "cell": cell.coordinate, "value": value}
+                    if _has_formula(cell.value):
+                        report["errors"].append({**entry, "formula": cell.value})
+                        report["ok"] = False
+                    else:
+                        report["error_texts"].append(entry)
+
+        for item in expect or []:
+            sh = item.get("sheet") or sheet
+            ws = wb[sh]
+            cellref = item["cell"]
+            # 区域的聚合断言：cell 给 "A4:U1052" 就是"这块的和/条数/均值/极值"。
+            # 真实核对里一大半是这种形态（14 项校验有 5 项是"某区域之和 == 常数"），
+            # 只支持单格的话调用方只能先自己 SUM 一遍再断言，等于把工具该干的活搬回去。
+            if ":" in cellref:
+                c1, ra, c2, rb = range_boundaries(cellref)
+                vals = []
+                for r in range(ra, rb + 1):
+                    for c in range(c1, c2 + 1):
+                        x = ws.cell(row=r, column=c).value
+                        if isinstance(x, (int, float)) and not isinstance(x, bool):
+                            vals.append(x)
+                agg = str(item.get("agg") or "sum").lower()
+                if agg == "count":
+                    actual = len(vals)
+                elif agg == "avg":
+                    actual = (sum(vals) / len(vals)) if vals else None
+                elif agg == "min":
+                    actual = min(vals) if vals else None
+                elif agg == "max":
+                    actual = max(vals) if vals else None
+                else:
+                    agg, actual = "sum", sum(vals)
+                base = {"sheet": sh, "region": cellref, "agg": agg,
+                        "cells": len(vals)}
+            else:
+                actual = ws[cellref].value
+                base = {"sheet": sh, "cell": cellref}
+
+            src = item.get("equals_sum_of")
+            if src:
+                want, origin = _sum_over(src)
+                good = (_close(actual, want) if isinstance(actual, (int, float))
+                        and want is not None else False)
+                report["assertions"].append({**base, "expected_from": origin,
+                                             "expected": want, "actual": actual, "ok": good})
+                if not good:
+                    report["ok"] = False
+                continue
+
+            want = item.get("equals")
+            good = (_close(actual, want) if isinstance(actual, (int, float)) and want is not None
+                    else actual == want)
+            report["assertions"].append({**base, "expected": want, "actual": actual, "ok": good})
             if not good:
                 report["ok"] = False
-            continue
 
-        want = item.get("equals")
-        good = (_close(actual, want) if isinstance(actual, (int, float)) and want is not None
-                else actual == want)
-        report["assertions"].append({**base, "expected": want, "actual": actual, "ok": good})
-        if not good:
-            report["ok"] = False
-
-    if expect:
-        wbf = load_workbook(path, data_only=False)   # 只开一次：原来每条断言开一次
-        for item in expect:
+        for item in expect or []:
             sh = item.get("sheet") or sheet
             if not sh:
                 continue
-            wsf = wbf[sh]
             ref = item["cell"]
-            c1, r1, c2, r2 = range_boundaries(ref if ":" in ref else f"{ref}:{ref}")
-            for r in range(r1, r2 + 1):
-                for c in range(c1, c2 + 1):
-                    cell = wsf.cell(row=r, column=c)
-                    sh2 = wb[sh].cell(row=r, column=c)
-                    kind = _error_kind(sh2.value, cell.value)
-                    if kind == "error":
-                        report["errors"].append({"sheet": sh, "cell": cell.coordinate,
-                                                 "value": sh2.value, "formula": cell.value})
-                        report["ok"] = False
-                    elif kind == "text":
-                        report["error_texts"].append({"sheet": sh, "cell": cell.coordinate,
-                                                      "value": sh2.value})
+            scan_errors(wb[sh], *range_boundaries(ref))
 
-    if region and sheet:
-        ws = wb[sheet]
-        c1, r1, c2, r2 = range_boundaries(region)
-        wf = None
-        for r in range(r1, r2 + 1):
-            for c in range(c1, c2 + 1):
-                v = ws.cell(row=r, column=c).value
-                if not isinstance(v, str) or v not in ERROR_TOKENS:
-                    continue
-                if wf is None:
-                    # 只有真的扫到错误令牌才开公式视图：区分"算错的"和"手打的"
-                    # 必须知道这一格有没有公式，但大多数区域里一个错误都没有。
-                    wf = load_workbook(path, data_only=False)
-                coord = ws.cell(row=r, column=c).coordinate
-                if _error_kind(v, wf[sheet].cell(row=r, column=c).value) == "error":
-                    report["errors"].append({"sheet": sheet, "cell": coord, "value": v,
-                                             "formula": wf[sheet][coord].value})
-                    report["ok"] = False
-                else:
-                    report["error_texts"].append({"sheet": sheet, "cell": coord, "value": v})
-        of = _width_overflow(ws, c1, r1, c2, r2)
-        # 0 个也要报。不报的话「扫过了、确实没问题」和「这段根本没跑」
-        # 长得一模一样——第三轮那次就是当成"没检测到"又去看图，多花 4 轮。
-        report["width_overflow"] = of
+        if region and sheet:
+            ws = wb[sheet]
+            c1, r1, c2, r2 = range_boundaries(region)
+            scan_errors(ws, c1, r1, c2, r2)
+            # 0 个也要报。不报的话「扫过了、确实没问题」和「这段根本没跑」
+            # 长得一模一样——第三轮那次就是当成"没检测到"又去看图，多花 4 轮。
+            report["width_overflow"] = _width_overflow(ws, c1, r1, c2, r2)
     return report
 
 

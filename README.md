@@ -50,11 +50,13 @@ DSH 会把 profile 里的 `dsh-excel-use` 指成 `link:<仓库路径>`（`node_m
 - 日常测试不需要 `npm publish`、`npm pack` 或 `build_dist.py`；发版前仍要跑
   `python tests/run_all.py`、`python build_dist.py --verify`，并用真正的 npm 包做一次安装冒烟。
 
-无论 npm 版、本地版还是 MCP 前端，默认都只常驻一个 `xl_load`（描述先用自然语言介绍插件
-能处理哪些 Excel 任务，再带 11 个工具的一句话目录）。处理 Excel 时模型先调用 `xl_load`，
-11 个 `xl_*` 工具与完整用法才会加载进**本会话**（MCP 通过 `notifications/tools/list_changed`
-刷新清单；不支持动态清单的客户端可在 env 设 `EXCELUSE_MCP_EAGER=1` 退回全量列出）；
-不处理 Excel 的会话不用每轮背着它们的规格和说明。
+DSH 插件默认按需加载：平常只常驻一个 `xl_load`（描述先用自然语言介绍插件能处理哪些
+Excel 任务，再带 11 个工具的一句话目录）；模型调用它后，11 个 `xl_*` 工具与完整用法
+才加载进**本会话**，不处理 Excel 的会话不用每轮背着它们的规格和说明。MCP 前端直接
+列出 11 个工具（没有 `xl_load`）；附带可移植的 `excel-use` skill 包（`skill/excel-use/`
+→ `dist/skill/excel-use/`）：`SKILL.md` 介绍 11 个工具能做什么，不规定固定调用流程，并在工具缺席时引导 AI 把随包的 `mcp/` 服务端
+接入当前 harness（`references/INSTALL.md` 有接入样例与校验步骤），WorkBuddy 里用
+`python build_dist.py --install-skill` 装到 `~/.workbuddy/skills/excel-use/`。
 
 依赖：Python 3.10+，`pip install openpyxl pillow`。
 `xl_recalc` / `xl_convert` 需要一个真实的表格引擎（`Excel.Application`，Windows 上
@@ -161,6 +163,9 @@ py/exceluse/
   render.py           带标尺的图
   exceld.py           常驻 Excel 后端（重算/转换）
   find.py             xl_find
+  streamq.py          xl_sql 超大表回退：磁盘 SQLite（解析交给 Rust 小工具）
+  bin/win-x64/        随包的 xl_stream.exe（Windows x64，约 700 KiB）
+native/xl_stream/     Rust 流式读表小工具（calamine）：只读单表成行流，不碰 SQL/类型/业务
 mcp/
   mcp_server.py      MCP 启动器：WorkBuddy / Claude Desktop / opencode 用
 docs/

@@ -1487,6 +1487,7 @@ TOOLS: list[dict] = [
                          "description": "把 {\"ops\":[...],\"widths\":[...]} 放 JSON 文件里传路径。"
                                         "几百行载荷走不了 ops，给了它就不看 ops"},
             "ops": {"type": "array", "description":
+                    "把同一工作簿的多笔修改放在一次 ops 里，只加载和保存一次。"
                     "每项按目标选写法：cell+value（公式用 value='=SUM(...)'）；"
                     "range+values/values_file/formula（range 可省略时仅配 values/values_file，默认 A1 起按数据撑开）",
                     "items": {
@@ -1702,12 +1703,12 @@ if _DROP:
 # 客户端按顺序展示工具，模型也按顺序读。
 SPECS: list[dict] = [{k: t[k] for k in ("name", "description", "inputSchema")} for t in TOOLS]
 
-# ---------------------------------------------------------- 按需加载器（两个前端共用）
+# ---------------------------------------------------------- 按需加载器（DSH 前端）
 
 LOADER_NAME = "xl_load"
 
-# 门面：先讲清"这是什么、什么时候用"，再给加载协议。两个前端读同一份，
-# 上一版只在 DSH 的 index.js 里拼这段，MCP 发出去的 instructions 缺了它。
+# 门面：先讲清"这是什么、什么时候用"，再给加载协议。DSH 插件的常驻入口读这里。
+# MCP 这一版直接列出 11 个工具（WorkBuddy 的入口由 excel-use skill 承担），不再用加载器。
 LOADER_ROLE = (
     "Excel Use｜Excel 工作簿的 AI 工具包：读懂真实 .xlsx 表格并精确取数、汇总、修改、重算和校验。"
     "面对多工作表、合并单元格、多层表头、隐藏行列、公式、样式与批注，"
@@ -1719,7 +1720,7 @@ LOADER_ROLE = (
 
 
 def loader_description() -> str:
-    """常驻只有这一条时的完整描述：门面 + 目录。"""
+    """DSH 常驻只有这一条时的完整描述：门面 + 目录。"""
     catalog = "；".join(f"{name} {brief}" for name, brief in CATALOG.items())
     return (LOADER_ROLE
             + f"调用后加载全部 {len(SPECS)} 个 xl_* 工具并返回完整用法；"
@@ -1732,16 +1733,6 @@ LOADER_SPEC: dict = {
     "description": loader_description(),
     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
 }
-
-# 尚未加载时的短提示：只说清"这是什么、先调 xl_load"，完整用法等加载后再给。
-# 放在 MCP initialize.instructions 里——它每轮都在，不能和完整 INSTRUCTIONS 一样长。
-IDLE_INSTRUCTIONS = (
-    "Excel Use｜Excel 工作簿的 AI 工具包（.xlsx）：读懂真实底稿并精确取数、汇总、修改、重算和校验。"
-    "遇到查看、分析、编辑、核对或重算 Excel 文件的任务，先调用 xl_load（无参数）一次；"
-    f"它会加载 {len(SPECS)} 个 xl_* 工具并给出完整用法。"
-    "加载前不要直接调用其他 xl_*，也不要一上来写 openpyxl 猜结构。"
-)
-
 
 def _basis_note() -> str:
     basis = _root()
@@ -1763,11 +1754,6 @@ def instructions_text() -> str:
     进程 cwd，两边都该说清楚。
     """
     return f"{INSTRUCTIONS}\n\n{_basis_note()}"
-
-
-def idle_instructions_text() -> str:
-    """未加载时的短提示（MCP initialize.instructions）。加载后由 tool 结果给完整版。"""
-    return f"{IDLE_INSTRUCTIONS}\n\n{_basis_note()}"
 
 
 def friendly(exc: BaseException) -> str:

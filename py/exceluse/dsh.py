@@ -80,8 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     verb = args[0]
 
     if verb == "--tools":
-        # instructions 由 toolset 统一拼（含相对路径基准），MCP 那边读同一份。
-        # loader 的门面也由 toolset 统一写：MCP 与 DSH 的加载器描述不能各写一份。
+        # instructions 由 toolset 统一拼（含相对路径基准），MCP 那边 initialize 读同一份。
+        # loader 是 DSH 独有的常驻入口（MCP 直接列 11 个工具），描述同样由 toolset 给。
         _emit({"tools": SPECS, "instructions": instructions_text(),
                "catalog": CATALOG, "loader": LOADER_SPEC})
         return 0

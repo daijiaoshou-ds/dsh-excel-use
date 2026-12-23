@@ -148,6 +148,13 @@ def _number_text(v: float) -> str:
     if v == 0.0:
         return "0"
     if v.is_integer():
+        # WPS/Excel 对很大的数值会用大写科学计数法保存原始缓存（例：
+        # 5.3162023016283098E+17）。TEXT 列的旧路径保留这个原始串；若一律
+        # str(int(v)) 会变成 531620230162830976，作为编号/文本比较时不再相等。
+        if abs(v) >= 1e16:
+            mantissa, exponent = format(v, ".16E").split("E")
+            mantissa = mantissa.rstrip("0").rstrip(".")
+            return f"{mantissa}E{exponent}"
         return str(int(v))
     return repr(v)
 
@@ -378,7 +385,18 @@ def query(file: pathlib.Path, sheet: str, stmt: str, header_row: int | None,
             no_cache = 0
             batch_rows = max(1, min(int(chunk_rows), STREAM_BATCH_ROWS))
             band_end = min(r2, r1 + _pf._HEADER_SCAN_LIMIT)
-            preload_end = min(r2, band_end + q.SAMPLE_ROWS)
+            if header_row:
+                # 显式表头可能远在区域起点之后（审计表常从第1000行开始取）。
+                # 这时只需预读表头及其后300行样本；不能拿自动探测的12行窗口
+                # 当上界，否则表头在窗口外会全部变成「未命名」且整表误判成TEXT。
+                if not (r1 <= header_row <= r2):
+                    raise ValueError(f"header_row={header_row} 不在区域 {_sf.col_letter(c1)}{r1}:"
+                                     f"{_sf.col_letter(c2)}{r2} 里")
+                keep_from = header_row
+                preload_end = min(r2, header_row + q.SAMPLE_ROWS)
+            else:
+                keep_from = r1
+                preload_end = min(r2, band_end + q.SAMPLE_ROWS)
             buffered: dict[int, tuple] = {}
             insert = None
             batch: list[tuple] = []
@@ -390,7 +408,7 @@ def query(file: pathlib.Path, sheet: str, stmt: str, header_row: int | None,
                     if rr > preload_end:
                         pending = item
                         break
-                    if rr >= r1:
+                    if rr >= keep_from:
                         buffered[rr] = (vals, missing)
 
                 def at(rr: int, cc: int):
